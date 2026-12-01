@@ -3852,6 +3852,48 @@ void main() {
 
     const item = items[index] || null;
     const hasItem = !!item;
+
+    /* The clip a swipe lands on is already mounted as a neighbour layer, but it
+       only starts fetching once it becomes active — so its first frame arrives
+       after the swipe has committed and the cover sits there for the whole
+       handoff. Start it fetching (and playing, muted) as soon as the drag
+       commits to a direction, so the picture is already moving as the layer
+       slides in. Reset per gesture, so a swipe back and forth does not stack. */
+    const warmedRef = useRef(null);
+    const warmedElRef = useRef(null);
+    const warmNeighbour = (direction) => {
+      const stage = stageRef.current;
+      if (!stage || !direction) return;
+      const next = items[index + direction];
+      if (!next) return;
+      const videos = Array.from(stage.querySelectorAll(".stk-video"));
+      const at = videos.findIndex((v) => v.classList.contains("stk-active"));
+      const target = at >= 0 ? videos[at + direction] : null;
+      /* the warming layer is mounted by the render that the drag itself
+         triggers, so the first move can arrive before its element exists —
+         retry on the next move instead of marking it done */
+      if (!target) return;
+      if (target.dataset.stkWarmed === next.key) return;
+      target.dataset.stkWarmed = next.key;
+      warmedElRef.current = target;
+      try {
+        target.preload = "auto";
+        prewarm(target, next.startAt);
+        const start = () => {
+          const p = target.play();
+          if (p && p.catch) p.catch(() => {});
+          /* lift the cover the moment the warmed layer has a frame, so the drag
+             shows live video instead of a still sliding in */
+          if (typeof target.requestVideoFrameCallback === "function") {
+            target.requestVideoFrameCallback(() => target.classList.add("stk-frame-ready"));
+          } else {
+            target.addEventListener("playing", () => target.classList.add("stk-frame-ready"), { once: true });
+          }
+        };
+        if (target.readyState >= 2) start();
+        else target.addEventListener("canplay", start, { once: true });
+      } catch (e) { /* a neighbour that will not start is not worth a crash */ }
+    };
     useLayoutEffect(() => {
       const stage = stageRef.current;
       if (!useSmartFit || !stage) return undefined;
@@ -4106,7 +4148,13 @@ void main() {
       if (stage) {
         Array.from(stage.querySelectorAll("video")).forEach((video) => {
           if (video.classList.contains("stk-active")) {
-            if (frameHandoff) return;
+            if (frameHandoff) {
+              /* a warmed neighbour is already playing: its metadata events fired
+                 before this layer was active, so nothing else will reveal it and
+                 the cover would sit on top of a running clip */
+              if (!video.paused && video.readyState >= 2) video.classList.add("stk-frame-ready");
+              return;
+            }
             const start = Number(item && item.startAt) || 0;
             const activeKey = item ? item.key : null;
             if (video.paused && seekedSceneRef.current !== activeKey) {
@@ -6043,6 +6091,8 @@ void main() {
         applyTransform();
       } else if (g.mode === "swipe") {
         setDragY(dy);
+        /* once the drag is clearly a swipe, warm the layer it is heading for */
+        if (Math.abs(dy) > SWIPE_PX * 0.35) warmNeighbour(dy < 0 ? 1 : -1);
       } else if (g.mode === "seek") {
         /* only a leftward drag leaves scrubbing; rightward keeps seeking */
         if (dx < -CHANNEL_PX) {
@@ -6916,7 +6966,13 @@ void main() {
                   zIndex: active ? 3 : 1,
                 },
               });
-              if (sfw || (frameHandoff && !active)) return still ? [still] : [];
+              /* The layer a drag is heading for gets a real element while the
+                 drag is in flight, so its first frame is already moving when it
+                 lands. Without this the element is only created at the swap, and
+                 the cover sits there for the whole fetch. */
+              const warming = frameHandoff && !active && dragY !== 0 &&
+                at === index + (dragY < 0 ? 1 : -1);
+              if (sfw || (frameHandoff && !active && !warming)) return still ? [still] : [];
               const source = streamSource(entry.scene);
               const video = h("video", {
                 key: entry.key,

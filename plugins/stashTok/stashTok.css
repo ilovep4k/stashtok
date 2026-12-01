@@ -3834,11 +3834,16 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
   .stk-feed-pill,
   .stk-chip,
   .stk-quick-menu,
-  .stk-top-btn {
+  .stk-top-btn,
+  /* these two sit on the rail over the picture for the whole clip, so they were
+     the last blur re-evaluated against a video frame every 16 ms */
+  .stk-rail-circle,
+  .stk-rail .stk-rail-arrow {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background-color: rgba(16, 16, 16, 0.88);
   }
+  .stk-rail .stk-rail-arrow { background-color: rgba(40, 40, 40, 0.88); }
   /* the scrim covers the whole pane over a playing clip, so its 2px blur is
      re-evaluated against a video frame every 16 ms for no visible gain */
   .stk-sheet-backdrop { backdrop-filter: none; -webkit-backdrop-filter: none; }
