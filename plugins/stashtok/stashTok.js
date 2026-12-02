@@ -9159,6 +9159,40 @@ void main() {
     return ref;
   }
 
+  /* One shell for every overlay: the backdrop that closes it, the sheet panel,
+     and one heading contract. `title` draws the standard head; `head` replaces
+     it for the sheet that needs its own (a scene's filename and meta line).
+     Nothing else in the file should draw a stk-sheet-backdrop. */
+  function Dialog({ title, className, head, onClose, sheetRef, children }) {
+    return h(
+      React.Fragment,
+      null,
+      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
+      h(
+        "div",
+        {
+          className: "stk-sheet" + (className ? " " + className : ""),
+          ref: sheetRef,
+          onClick: (event) => event.stopPropagation(),
+        },
+        head ||
+          (title != null
+            ? h(
+                "h3",
+                null,
+                h("span", null, title),
+                h(
+                  "button",
+                  { className: "stk-btn", type: "button", onClick: onClose, "aria-label": "Close" },
+                  h(Icon, { name: "x", size: 16 })
+                )
+              )
+            : null),
+        children
+      )
+    );
+  }
+
   /* ---- the six sections, drawn the same way everywhere ------------------
      A section is either a flat chip grid or (Category) a pair of exclusive
      parents with a child drawer. Every section is two rows that scroll
@@ -9402,27 +9436,28 @@ void main() {
      the head live here and each caller only supplies content. */
   function TagSheetShell({ title, subtitle, note, onClose, dialogRef, extraClass, children, footer }) {
     return h(
-      React.Fragment,
-      null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
-      h(
-        "div",
-        {
-          className: "stk-sheet stk-tag-sheet" + (extraClass ? " " + extraClass : ""),
-          ref: dialogRef,
-          onClick: (event) => event.stopPropagation(),
-        },
-        h("h1", { className: "stk-sheet-title" }, title),
-        h(
-          "button",
-          { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
-          h(Icon, { name: "x", size: 18 })
+      Dialog,
+      {
+        /* the tag sheet keeps the centred H1 head: it is the tallest sheet in the
+           app, and its title is the anchor the rest of the panel hangs off */
+        head: h(
+          React.Fragment,
+          null,
+          h("h1", { className: "stk-sheet-title" }, title),
+          h(
+            "button",
+            { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+            h(Icon, { name: "x", size: 18 })
+          )
         ),
-        subtitle ? h("p", { className: "stk-tag-note" }, subtitle) : null,
-        note ? h("p", { className: "stk-tag-note" }, note) : null,
-        h("div", { className: "stk-tag-body" }, children),
-        footer ? h("div", { className: "stk-tag-foot" }, footer) : null
-      )
+        className: "stk-tag-sheet" + (extraClass ? " " + extraClass : ""),
+        onClose,
+        sheetRef: dialogRef,
+      },
+      subtitle ? h("p", { className: "stk-tag-note" }, subtitle) : null,
+      note ? h("p", { className: "stk-tag-note" }, note) : null,
+      h("div", { className: "stk-tag-body" }, children),
+      footer ? h("div", { className: "stk-tag-foot" }, footer) : null
     );
   }
 
@@ -9448,18 +9483,8 @@ void main() {
       );
 
     return h(
-      React.Fragment,
-      null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
-      h(
-        "div",
-        { className: "stk-sheet", ref: dialogRef, onClick: (event) => event.stopPropagation() },
-        h(
-          "h3",
-          null,
-          h("span", null, "Feeds"),
-          h("button", { className: "stk-btn", onClick: onClose }, h(Icon, { name: "x", size: 16 }))
-        ),
+      Dialog,
+      { title: "Feeds", onClose, sheetRef: dialogRef },
         onOrder &&
           h(
             React.Fragment,
@@ -9510,7 +9535,6 @@ void main() {
           { className: "stk-sub", style: { marginTop: "12px" } },
           "For You is random. Custom feeds can be a tag, a set of tags, a performer, markers, never-played, shorts, vertical-only or a saved Stash filter."
         )
-      )
     );
   }
 
@@ -9562,13 +9586,8 @@ void main() {
           control
         );
       return h(
-        React.Fragment,
-        null,
-        h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
-        h(
-          "div",
-          { className: "stk-sheet stk-clip-panel", ref: dialogRef, onClick: (event) => event.stopPropagation() },
-          head,
+        Dialog,
+        { head, className: "stk-clip-panel", onClose, sheetRef: dialogRef },
 
           h("button", { type: "button", className: "stk-panel-row stk-panel-fav" + (hearted ? " stk-on" : ""), onClick: onHeart },
             h("span", { className: "stk-panel-ic" }, h(Icon, { name: "heart", size: 15, filled: hearted })),
@@ -9655,18 +9674,12 @@ void main() {
               })
             )
           )
-        )
       );
     }
 
     return h(
-      React.Fragment,
-      null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
-      h(
-        "div",
-        { className: "stk-sheet", ref: dialogRef, onClick: (event) => event.stopPropagation() },
-        head,
+      Dialog,
+      { head, onClose, sheetRef: dialogRef },
         h("h4", null, "File"),
         h(
           "dl",
@@ -9714,7 +9727,6 @@ void main() {
               )
             )
           )
-      )
     );
   }
 
