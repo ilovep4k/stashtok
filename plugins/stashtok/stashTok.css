@@ -7718,3 +7718,86 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   background: transparent;
 }
 .stk-desk-rail.stk-min .stk-desk-searchbtn:hover { background: rgba(255, 255, 255, 0.08); }
+
+/* ---------- 0.2.3: autoplay hint, rail portrait button, photo dialog ---- */
+.stk-qm-hint {
+  margin: 2px 8px 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, .5);
+}
+
+.stk-rail-avatar-wrap { position: relative; display: inline-flex; }
+.stk-rail-fix {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  display: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .78);
+  border: 1px solid rgba(255, 255, 255, .4);
+  color: #fff;
+  cursor: pointer;
+  z-index: 2;
+}
+/* `.stk-rail button` is more specific than the class, so the resting state has
+   to name the rail too or the button never hides */
+.stk-rail .stk-rail-fix { display: none; }
+.stk-rail-avatar-wrap:hover .stk-rail-fix,
+.stk-rail .stk-rail-fix:focus-visible { display: grid; }
+@media (hover: none) { .stk-rail .stk-rail-fix { display: grid; } }
+
+/* the photo picker is a centred dialog: the grid of faces is the content, and
+   a phone-height bottom sheet clipped it */
+.stk-photo-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9400;
+  background: rgba(0, 0, 0, .72);
+}
+.stk-photo-modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9401;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(760px, 92vw);
+  max-height: 86vh;
+  padding: 18px 20px 16px;
+  background: #101010;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .7);
+}
+.stk-photo-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  padding-right: 4px;
+}
+.stk-photo-tile {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1a1a1a;
+  aspect-ratio: 3 / 4;
+  cursor: pointer;
+}
+.stk-photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stk-photo-tile.stk-picked { border-color: #ff3b6b; }
+.stk-photo-foot { display: flex; align-items: center; gap: 8px; }
+.stk-photo-count { flex: 1 1 auto; font-size: 11.5px; color: rgba(255, 255, 255, .45); }
+.stk-btn-go { background: #ff3b6b; color: #fff; border-color: transparent; font-weight: 600; }
+.stk-btn-go:disabled { opacity: .4; cursor: default; }

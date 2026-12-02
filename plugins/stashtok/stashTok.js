@@ -136,6 +136,8 @@
     gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.2a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 15H3a2 2 0 1 1 0-4h.2A1.6 1.6 0 0 0 4.3 8L4.2 8a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9 4.3V3a2 2 0 1 1 4 0v.2a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.2a1.6 1.6 0 0 0-1.4.9z",
     back: "M15 4.5 7.5 12 15 19.5",
     play: "M8 5.5v13l11-6.5-11-6.5z",
+    /* a play glyph ringed by an arrow: "this will advance itself" */
+    autoplay: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm-1.5 5.4 5.6 3.6-5.6 3.6Z",
     pause: "M9 5v14M15 5v14",
     info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 7.6h.01",
     volume: "M4 9.5v5h3.5L12 19V5L7.5 9.5H4zM16 8.5a5 5 0 0 1 0 7M18.8 6a8.5 8.5 0 0 1 0 12",
@@ -208,10 +210,7 @@
   }
 
   function PerformerCard({ performer, onOpen, onFixImage }) {
-    /* Stash answers every performer with an image_path; the ones with no
-       picture of their own get the silhouette served as ?default=true, so
-       that flag — not an empty path — is what "no photo" looks like */
-    const hasImage = !!performer.image_path && !/[?&]default=true/.test(String(performer.image_path));
+    const hasImage = hasRealPhoto(performer);
     return h(
       "div",
       { className: "stk-card-wrap" },
@@ -1020,6 +1019,8 @@
    * 18-27 s / 2.4 MB, hence the cap: when the pool runs dry another draw is
    * appended, so the feed keeps going without ever re-fetching the library.
    * Re-shuffle bumps POOL_EPOCH, which lands on a different pool key. */
+  /* how long auto-scroll dwells on a clip; the quick menu prints this number */
+  const AUTOSCROLL_MS = 10000;
   const POOL_SIZE = 400;
   const POOL_MAX = 4000;
   const POOL_TTL_MS = 24 * 60 * 60 * 1000;
@@ -3818,6 +3819,10 @@ void main() {
     const markerUndoTimer = useRef(0);
     const markerDialogRef = useDialog(markerAt != null, () => setMarkerAt(null));
     const [ctxMenu, setCtxMenu] = useState(null); // {x, y, at}
+    /* the rail's portrait is editable from here too: same picker as the
+       Performers page, opened by the little button that appears on hover */
+    const [photoFor, setPhotoFor] = useState(null);
+    const [railPhoto, setRailPhoto] = useState(null);
 
     /* a press anywhere outside the menu closes it. Capture phase and on the
        document, because the stage stops pointer events from bubbling — a
@@ -5178,7 +5183,7 @@ void main() {
         if (document.hidden) return;
         goNext();
         buzz(6);
-      }, 15000);
+      }, AUTOSCROLL_MS);
       return () => window.clearTimeout(timer);
     }, [autoScroll, index, playing, sheet, quick, tagOpen, people, scrubbing, goNext]);
 
@@ -7598,10 +7603,17 @@ void main() {
                   buzz(8);
                 },
               },
-              h(Icon, { name: "chevronDown", size: 15 }),
+              h(Icon, { name: "autoplay", size: 16 }),
               "Auto-Scroll",
               h("span", { className: "stk-qm-state" + (autoScroll ? " stk-on" : "") }, autoScroll ? "On" : "Off")
             ),
+            /* what "on" actually means, in the menu that turned it on */
+            autoScroll &&
+              h(
+                "p",
+                { className: "stk-qm-hint" },
+                "A new clip plays automatically every " + Math.round(AUTOSCROLL_MS / 1000) + " seconds."
+              ),
             h("button", { className: "stk-qm-close", onClick: () => setQuick(null) }, h(Icon, { name: "x", size: 15 }), "Close")
           ),
 
@@ -8068,18 +8080,46 @@ void main() {
               )
             ),
           h(
-            "button",
-            {
-              className: "stk-rail-avatar-btn",
-              onClick: (event) => {
-                event.stopPropagation();
-                openHandle();
+            "div",
+            { className: "stk-rail-avatar-wrap" },
+            h(
+              "button",
+              {
+                className: "stk-rail-avatar-btn",
+                onClick: (event) => {
+                  event.stopPropagation();
+                  openHandle();
+                },
               },
-            },
-            handle.image
-              ? h("img", { className: "stk-rail-avatar", src: handle.image, alt: "" })
-              : h("span", { className: "stk-rail-avatar stk-rail-avatar-text" }, initials(handle.name)),
-            performers.length > 1 && h("span", { className: "stk-rail-badge" }, performers.length)
+              handle.image
+                ? h("img", {
+                    className: "stk-rail-avatar",
+                    src: railPhoto && handle.performer && String(railPhoto.id) === String(handle.performer.id)
+                      ? rel(railPhoto.path)
+                      : handle.image,
+                    alt: "",
+                  })
+                : h("span", { className: "stk-rail-avatar stk-rail-avatar-text" }, initials(handle.name)),
+              performers.length > 1 && h("span", { className: "stk-rail-badge" }, performers.length)
+            ),
+            handle.performer &&
+              !hasRealPhoto(railPhoto && String(railPhoto.id) === String(handle.performer.id)
+                ? { image_path: railPhoto.path }
+                : handle.performer) &&
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "stk-rail-fix",
+                  title: "Choose a photo",
+                  "aria-label": "Choose a photo for " + handle.name,
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    setPhotoFor(handle.performer);
+                  },
+                },
+                h(Icon, { name: "image", size: 12 })
+              )
           ),
           h(
             "button",
@@ -8209,6 +8249,13 @@ void main() {
 
         /* the pinch-zoom readout ("1.5x" / "2x") used to sit here; the user read it
            as a leftover speed control and asked for it to go */
+
+        photoFor &&
+          h(PerformerPhotoPicker, {
+            performer: photoFor,
+            onClose: () => setPhotoFor(null),
+            onPicked: (id, path) => setRailPhoto({ id, path }),
+          }),
 
         /* right-click on the video: the two things the stage has to say about
            the frame under the cursor. Portalled to <body>: a fixed child of
@@ -12464,14 +12511,29 @@ void main() {
   /* One page for both faces of creativity:
      /performers — the searchable, sortable grid of creators (a profile at
      /performers/<name>);  /discover — the dashboard of picks and shelves. */
+  /* Stash answers every performer with an image_path; the ones with no picture
+     of their own get the silhouette served as ?default=true, so that flag — not
+     an empty path — is what "no photo" looks like. */
+  function hasRealPhoto(performerOrPath) {
+    const path = performerOrPath && typeof performerOrPath === "object"
+      ? performerOrPath.image_path
+      : performerOrPath;
+    return !!path && !/[?&]default=true/.test(String(path));
+  }
+
   /* ---- choosing a performer's photo ---------------------------------- *
      Stash keeps the picture as bytes on the performer record (image_path only
      points at them), so a picked image has to be read back and posted as a
      data URL. It goes through a canvas first: a 1080p screenshot is megabytes
-     as a data URL, and a portrait only needs ~1400 px. */
+     as a data URL, and a portrait only needs ~1400 px.
+
+     A centred dialog, not a bottom sheet: the grid of faces is the content and
+     a phone-height drawer clipped it. Tiles select; nothing is written until
+     "Use this photo". */
   function PerformerPhotoPicker({ performer, onClose, onPicked }) {
     const [shots, setShots] = useState(null);
-    const [busy, setBusy] = useState("");
+    const [picked, setPicked] = useState(null);
+    const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     useEffect(() => {
       let alive = true;
@@ -12480,7 +12542,7 @@ void main() {
           `query StashTokPhotoImages($id: ID!) {
              findImages(
                image_filter: { performers: { value: [$id], modifier: INCLUDES } },
-               filter: { per_page: 40, sort: "created_at", direction: DESC }
+               filter: { per_page: 120, sort: "created_at", direction: DESC }
              ) { images { id paths { thumbnail image } } }
            }`,
           { id: performer.id }
@@ -12489,7 +12551,7 @@ void main() {
           `query StashTokPhotoScenes($id: ID!) {
              findScenes(
                scene_filter: { performers: { value: [$id], modifier: INCLUDES } },
-               filter: { per_page: 40, sort: "created_at", direction: DESC }
+               filter: { per_page: 120, sort: "created_at", direction: DESC }
              ) { scenes { id paths { screenshot } } }
            }`,
           { id: performer.id }
@@ -12514,12 +12576,12 @@ void main() {
       };
     }, [performer.id]);
 
-    async function choose(entry) {
-      if (busy) return;
-      setBusy(entry.key);
+    async function save() {
+      if (!picked || busy) return;
+      setBusy(true);
       setError("");
       try {
-        const res = await fetch(rel(entry.full), { credentials: "same-origin" });
+        const res = await fetch(rel(picked.full), { credentials: "same-origin" });
         if (!res.ok) throw new Error("could not read that image");
         const bitmap = await createImageBitmap(await res.blob());
         const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
@@ -12545,21 +12607,21 @@ void main() {
       } catch (err) {
         setError("Could not set that photo: " + (err.message || "Stash refused it"));
       }
-      setBusy("");
+      setBusy(false);
     }
 
     return h(
       Portal,
       null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
+      h("div", { className: "stk-photo-backdrop", onClick: onClose }),
       h(
         "div",
-        { className: "stk-sheet stk-photo-sheet", onClick: (event) => event.stopPropagation() },
+        { className: "stk-photo-modal", role: "dialog", "aria-modal": "true", onClick: (event) => event.stopPropagation() },
+        h("h1", { className: "stk-sheet-title" }, "Photo for " + performer.name),
         h(
-          "h3",
-          null,
-          h("span", null, "Photo for " + performer.name),
-          h("button", { className: "stk-btn", onClick: onClose, "aria-label": "Close" }, h(Icon, { name: "x", size: 16 }))
+          "button",
+          { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+          h(Icon, { name: "x", size: 18 })
         ),
         error && h("p", { className: "stk-sub stk-err" }, error),
         shots === null
@@ -12575,15 +12637,27 @@ void main() {
                   {
                     key: entry.key,
                     type: "button",
-                    className: "stk-photo-tile" + (busy === entry.key ? " stk-busy" : ""),
+                    className:
+                      "stk-photo-tile" +
+                      (picked && picked.key === entry.key ? " stk-picked" : ""),
                     title: entry.kind === "scene" ? "Scene cover" : "Image",
-                    onClick: () => choose(entry),
+                    onClick: () => setPicked(entry),
                   },
                   h("img", { src: rel(entry.thumb), alt: "", loading: "lazy" })
                 )
               )
             ),
-        h("p", { className: "stk-sub" }, "Pick a face crop from her images first; scene covers follow.")
+        h(
+          "div",
+          { className: "stk-photo-foot" },
+          h("span", { className: "stk-photo-count" }, "Her images first, then her scene covers."),
+          h("button", { className: "stk-btn", type: "button", onClick: onClose }, "Cancel"),
+          h(
+            "button",
+            { className: "stk-btn stk-btn-go", type: "button", disabled: !picked || busy, onClick: save },
+            busy ? "Saving…" : "Use this photo"
+          )
+        )
       )
     );
   }

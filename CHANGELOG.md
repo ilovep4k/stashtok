@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.3 - 2026-12-02
+
+- **Auto-scroll says what it does.** The row in the long-press menu carries a
+  play-in-a-ring glyph instead of a down chevron, and while it is on a line
+  under it reads "A new clip plays automatically every 10 seconds" — printed
+  from `AUTOSCROLL_MS`, which also dropped from 15 s to 10 s.
+- **The feed's portrait is editable in place.** Hovering the avatar on the rail
+  shows the same little photo button a performer card has, and it opens the
+  same picker; the avatar repaints from the new blob on save.
+- **The photo picker is a centred dialog, not a bottom sheet**, and it has a
+  save step: tiles select (pink border), nothing is written until **Use this
+  photo**. Before this, clicking a tile wrote immediately — which is why there
+  was no button and no way to change your mind.
+- The grid scrolls inside the dialog, so 48 candidates no longer run off the
+  bottom of the screen; it keeps her images first, then her scene covers.
+
 ## 0.2.2 - 2026-12-02
 
 - **Every sheet has one heading now**: an `<h1>` at 20 px, centred, with the
