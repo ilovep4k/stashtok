@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5 - 2026-12-02
+
+- **The handle block and the action rail moved up with the bar.** The deck took
+  56 px off the bottom of the stage, and the two things that hung there — the
+  username/metadata on the left, the heart/tag/marker rail on the right — were
+  still pinned to the old offsets. On desktop they now sit at 90 px and 138 px,
+  lifted further while the scrubber is expanded. Mobile keeps its own numbers.
+
 ## 0.2.4 - 2026-12-02
 
 - **Desktop has a control deck** (TikTok's trick): the scrubber is lifted off

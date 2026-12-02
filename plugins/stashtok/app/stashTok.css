@@ -7857,3 +7857,11 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-deck-count { font-size: 12px; color: rgba(255, 255, 255, .45); font-variant-numeric: tabular-nums; }
 .stk-hud-hidden .stk-deck,
 .stk-clear .stk-deck { opacity: 0; pointer-events: none; }
+
+/* the deck took 56 px off the bottom of the stage, so everything that hung
+   there moves up with the bar: the handle block on the left and the action
+   rail on the right (mobile keeps its own offsets — this is desktop only) */
+.stk-desktop .stk-info { bottom: 90px; }
+.stk-desktop .stk-rail { bottom: 138px; }
+.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 104px; }
+.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 112px; }
