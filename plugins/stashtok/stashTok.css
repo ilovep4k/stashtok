@@ -7558,3 +7558,67 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 }
 .stk-rail-min .stk-desk-foot { padding: 12px 0 4px; }
 .stk-rail-min .stk-desk-copy { display: none; }
+
+/* ---------- modal headings: one H1, centred, and a bare close icon ------ */
+.stk-sheet-title {
+  margin: 0 0 10px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: #fff;
+}
+.stk-sheet-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: rgba(255, 255, 255, .55);
+  cursor: pointer;
+}
+.stk-sheet-close:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+
+/* the sheets that still draw their own <h3>: same treatment, so every pop-up
+   reads the same — centred title, close glyph sitting on the top-right corner */
+.stk-sheet h3 {
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  margin: 0 0 10px;
+}
+.stk-sheet h3 > button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+  background: none !important;
+  border: 0 !important;
+  color: rgba(255, 255, 255, .55);
+}
+.stk-sheet h3 > button:hover { color: #fff; }
+
+/* the tag field's instruction is a sentence now; 12 px keeps it on one line
+   inside a phone-width sheet instead of clipping mid-word */
+.stk-tag-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+.stk-tag-search::placeholder { font-size: 12px; }
+
+.stk-tag-hint {
+  margin: -4px 0 10px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: rgba(255, 255, 255, .45);
+}

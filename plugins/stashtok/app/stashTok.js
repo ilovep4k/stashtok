@@ -8656,7 +8656,7 @@ void main() {
               spellCheck: false,
               enterKeyHint: "done",
               "data-form-type": "other",
-              placeholder: "Type a tag — comma or Tab to add",
+              placeholder: "Type a tag to add…",
               value: tagFilter,
               autoComplete: "off",
               autoCapitalize: "words",
@@ -8664,6 +8664,9 @@ void main() {
               onChange: (event) => onTagFieldChange(event.target.value),
               onKeyDown: onTagFieldKey,
             }),
+            /* the instruction lives under the field, not in it: a placeholder
+               long enough to say this clips mid-sentence on a phone */
+            h("p", { className: "stk-tag-hint" }, "Use the tab key or a comma to separate tags."),
             /* the chips closed with , / Tab, and the live suggestions under the
                field: clicking one queues it exactly as the library spells it */
             (tagQueue.length > 0 || tagSugg.length > 0 || tagCreateName) &&
@@ -9287,11 +9290,11 @@ void main() {
           ref: dialogRef,
           onClick: (event) => event.stopPropagation(),
         },
+        h("h1", { className: "stk-sheet-title" }, title),
         h(
-          "h3",
-          null,
-          h("span", null, title),
-          h("button", { className: "stk-btn", onClick: onClose, "aria-label": "Close" }, h(Icon, { name: "x", size: 16 }))
+          "button",
+          { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+          h(Icon, { name: "x", size: 18 })
         ),
         subtitle ? h("p", { className: "stk-tag-note" }, subtitle) : null,
         note ? h("p", { className: "stk-tag-note" }, note) : null,

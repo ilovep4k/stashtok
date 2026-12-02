@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2 - 2026-12-02
+
+- **Every sheet has one heading now**: an `<h1>` at 20 px, centred, with the
+  close control reduced to a bare X on the corner (no button chrome, no
+  background). The sheets that still draw their own `<h3>` get the same
+  treatment from CSS so the app cannot drift into two modal languages.
+- **The Add tags field says what it does**: "Type a tag to add…" with the
+  keyboard instruction under it. A sentence long enough to spell out Tab and
+  comma does not fit a phone-width field — measured 389 px of text in 308 px of
+  space — and clipping mid-word was the complaint.
+- The tag field is `width: 100%; box-sizing: border-box`, so a narrow sheet can
+  never push it past its own edge.
+
 ## 0.2.1 - 2026-12-02
 
 - **Right-click on the feed is the delete flag now.** The menu carries
