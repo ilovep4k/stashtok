@@ -20,13 +20,13 @@ jobs:
           python-version: "3.12"
 
       - name: JavaScript syntax
-        run: node --check plugins/stashTok/stashTok.js
+        run: node --check plugins/stashtok/stashTok.js
 
       - name: Manifest parses and has no unsupported keys
         run: |
           python - <<'PY'
           import sys, yaml
-          manifest = yaml.safe_load(open("plugins/stashTok/stashTok.yml"))
+          manifest = yaml.safe_load(open("plugins/stashtok/stashtok.yml"))
           allowed = {"displayName", "description", "type"}
           for name, setting in (manifest.get("settings") or {}).items():
               extra = set(setting) - allowed
