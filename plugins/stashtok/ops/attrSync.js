@@ -103,7 +103,11 @@
 
   function main() {
     var mode = String(args.mode || "add").toLowerCase() === "remove" ? "remove" : "add";
-    var chunk = Math.max(1, Math.min(200, Number(args.chunk) || 100));
+    /* five rows a write, not a hundred: the cost is dominated by the rows, not
+       the round-trip, so finer chunks barely change the total but give the
+       panel — and the time-left estimate built from its steps — a reading every
+       few seconds instead of once a minute. */
+    var chunk = Math.max(1, Math.min(200, Number(args.chunk) || 5));
     var performerId = args.performerId ? String(args.performerId) : "";
     var entries = parseJson(args.entries, []);
     if (!entries || !entries.length) return fail("entries is required (per-tag id lists)");
@@ -144,18 +148,21 @@
     for (var s = 0; s < sceneGroups.length; s += 1) {
       var sg = sceneGroups[s];
       for (var sc = 0; sc < sg.ids.length; sc += chunk) {
+        /* report BEFORE the write: the bar moves when the work starts, not a
+           silent minute later. The values are clamped below 1 so the job only
+           reads complete once the last write has returned. */
+        log.Progress(Math.min(0.99, done / totalRows));
         writeRows("scenes", sg.ids.slice(sc, sc + chunk), sg.tagIds, mode);
         done += Math.min(chunk, sg.ids.length - sc);
-        log.Progress(Math.min(0.99, done / totalRows));
       }
     }
 
     for (var im = 0; im < imageGroups.length; im += 1) {
       var ig = imageGroups[im];
       for (var ic = 0; ic < ig.ids.length; ic += chunk) {
+        log.Progress(Math.min(0.99, done / totalRows));
         writeRows("images", ig.ids.slice(ic, ic + chunk), ig.tagIds, mode);
         done += Math.min(chunk, ig.ids.length - ic);
-        log.Progress(Math.min(0.99, done / totalRows));
       }
     }
 

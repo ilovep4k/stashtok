@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Build the plugin's own standalone page into plugins/stashTok/assets/app/.
+
+Stash serves a plugin's `assets/` directory as static files on its own origin, so
+this page is a real document — not a route inside Stash's SPA — and it inherits
+the browser's Stash session cookie. No proxy, no key, no shell.
+
+    python3 tools/build-page.py
+"""
+import pathlib
+import shutil
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PLUGIN = ROOT / "plugins" / "stashtok"
+OUT = PLUGIN / "app"  # served at /plugin/stashTok/assets/app/
+VENDOR = ROOT / "standalone" / "vendor"
+
+INDEX = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>StashTok</title>
+    <link rel="preload" as="style" href="stashTok.css" />
+    <link rel="stylesheet" href="stashTok.css" />
+    <link rel="preload" as="script" href="stashTok.js" />
+    <style>
+      html, body { margin: 0; padding: 0; background: #000; color: #fff; overflow: hidden; }
+      #root { height: 100dvh; }
+      #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+              font: 14px -apple-system, system-ui, sans-serif; color: #777; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="boot">StashTok</div>
+    <script src="react.js"></script>
+    <script src="react-dom.js"></script>
+    <script src="shim.js"></script>
+    <script src="icons.js"></script>
+    <script src="stashTok.js"></script>
+    <script>window.__stkBoot && window.__stkBoot();</script>
+  </body>
+</html>
+"""
+
+SHIM = """/* The app expects Stash's PluginApi. On this page we supply the same shape and
+   mount the registered route ourselves; authentication is simply the Stash
+   session cookie the browser already has for this origin. */
+(function () {
+  "use strict";
+  var routes = {};
+  window.__stkBase = window.location.pathname.replace(/\\/+$/, "");
+  window.PluginApi = {
+    React: window.React,
+    ReactDOM: window.ReactDOM,
+    libraries: { ReactRouterDOM: {}, Bootstrap: {} },
+    register: {
+      route: function (path, component) { routes[path] = component; },
+      component: function () {},
+      patch: function () {},
+    },
+    patch: { before: function () {}, after: function () {} },
+    utils: { loadPlugins: function () {} },
+  };
+
+  function mount() {
+    var Page = routes["/stashtok"] || routes["/stash-tok"];
+    var boot = document.getElementById("boot");
+    if (boot) boot.remove();
+    if (!Page) {
+      document.getElementById("root").innerHTML =
+        '<pre style="color:#f66;font:14px monospace;padding:20px">no route registered</pre>';
+      return;
+    }
+    if (!window.location.hash) window.location.hash = "#/";
+    window.ReactDOM.createRoot(document.getElementById("root")).render(
+      window.React.createElement(Page)
+    );
+  }
+
+  window.__stkBoot = function () {
+    /* Probe with the session cookie: a 401 here means Stash would redirect us to
+       its login page, so send the user there and come back. */
+    fetch("/graphql", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "{ version { version } }" }),
+      credentials: "same-origin",
+    })
+      .then(function (res) { return res.ok ? mount() : redirect(); })
+      .catch(redirect);
+  };
+
+  function redirect() {
+    window.location.href = "/login?returnURL=" + encodeURIComponent(window.location.pathname);
+  }
+})();
+"""
+
+
+def main():
+    if not (PLUGIN / "stashTok.js").exists():
+        sys.exit("missing %s" % (PLUGIN / "stashTok.js"))
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name in ("stashTok.js", "stashTok.css", "icons.js"):
+        shutil.copy2(PLUGIN / name, OUT / name)
+    (OUT / "index.html").write_text(INDEX)
+    (OUT / "shim.js").write_text(SHIM)
+    for name in ("react.js", "react-dom.js"):
+        source = VENDOR / name
+        if not source.exists():
+            sys.exit("missing vendor file %s -- run: npm? see standalone/vendor" % source)
+        shutil.copy2(source, OUT / name)
+    files = sorted(p.name for p in OUT.iterdir())
+    total = sum(p.stat().st_size for p in OUT.iterdir())
+    print("built %s (%d files, %.0f KB): %s" % (OUT, len(files), total / 1024, ", ".join(files)))
+
+
+if __name__ == "__main__":
+    main()

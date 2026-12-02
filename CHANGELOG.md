@@ -1,25 +1,83 @@
 # Changelog
 
-## Unreleased - a tag row that reads like a TV row, and content the feed leaves out
+## 0.2.0 - 2026-12-02
+
+First tagged release. The version restarts here at 0.2.0 (see
+[`docs/VERSIONING.md`](docs/VERSIONING.md)); everything below accumulated since
+0.1.0 and is shipping for the first time as a downloadable plugin artifact.
+
+### a badge that follows a running task, and a rename
+
+- **A running job now has a trail.** One `jobQueue` poll in the shell
+  (`useJobWatch`, 5 s, paused while the tab is hidden, re-rendering only when
+  the queue actually changes) raises a red dot on every door to it: the nav
+  button, the settings row **Stash Operations**, and the **Tasks** heading above
+  the list. Seen job ids live in `stashTok.jobsSeen.v1`, so the dot means "a job
+  started that you have not looked at" rather than "a job is running".
+- **The dot clears when the tasks list is on screen**, not when the page opens:
+  an `IntersectionObserver` on the Tasks heading, because on a phone that block
+  starts below the fold and "viewed" would have been a lie.
+- **The sidebar keeps a tasks widget while anything runs** — name, percent,
+  pulsing dot, pinned to the bottom of the rail and one tap into Operations →
+  Tasks. Collapsed to icons it keeps the dot. The same shortcut appears as a
+  bottom-left pill on the phone layout, capped at 62vw so it cannot collide with
+  the undo toast.
+- **"Body tags" is now "Performer Tags"**, both the panel title and the
+  performer menu row: it is the interface for choosing a performer's tags, and
+  it syncs across every scene and image of hers.
+
+### bulk tagging that shows its progress
+
+- **TagSync writes in 5-row chunks now** (was 100, then briefly 10). The cost is
+  dominated by the rows, not the round-trip, so finer chunks barely change the
+  total but give a progress step every ~5 s instead of once a minute. Progress
+  is reported **before** each write, so the bar moves when a chunk starts.
+- **Time left is measured, not assumed.** Every poll appends a `(time, percent)`
+  sample to `attrJob.samples` and `etaSeconds()` re-derives the rate from the
+  **last completed chunk**, damped 80/20 with the run's average — so a machine
+  under load moves its own finish time within a chunk, and there is no
+  seconds-per-row constant anywhere. Between chunks the estimate is decremented
+  by the time the in-flight chunk has been running (floored at 40% of itself),
+  so it counts down instead of freezing and then jumping.
+- The panel prints `62% · about 20s left — safe to close this page`, falling
+  back to elapsed seconds until the first chunk lands.
+- Verified against a real 40-row job: estimate ran 45 s → 31 → 20 → 15 → 10 → 5
+  against true remaining 34 → 29 → 20 → 15 → 10 → 5.
+
+### position artwork
+
+- **Positions & Acts chips can carry stick-figure artwork.** The art is dropped
+  into `assets/`, compiled to `plugins/stashTok/icons.js` (`window.STK_POSITION_ICONS`)
+  by `tools/position-icons.py`, and drawn as a **CSS mask** so the glyph takes the
+  chip's own colour — white on pink when picked. Both tag surfaces get it (scene
+  sheet and marker sheet, they share `TagSections`), plus the family pill float.
+- A chip whose name has no artwork renders text-only, so a half-finished set
+  leaves no hole. `icons.js` ships empty, which is why nothing changes until
+  `--write` is run.
+- The tool matches `noun-1234567.svg`-style names through `ALIASES`, reports what
+  it could not place, and `--sheet` renders a labelled contact sheet of those so
+  they can be identified by eye and added to the table.
+
+### a tag row that reads like a TV row, and content the feed leaves out
 
 - **Tag sections are one horizontally scrolling line now**, not a two-row block: `stk-two` doubles the height only for the long act lists (> 16 chips — Positions, Fetish), which still flick as a single strip. Ethnicity and Category stay on one line by design.
 - **Category gained SFW and Social.** They sit beside Solo/Sextape rather than joining the exclusive pair: they describe how a scene was produced, not what is in it, so they are ordinary tags and can be on with either. `CATEGORY_STANDALONE` in the schema, `section.standalone` in `TagSections`.
 - **Every feed now hides SFW and Social by default** — For You, custom feeds, tag pages and performer pages all carry `tags: { modifier: EXCLUDES }` in the AND slot of the scene filter, resolved from tag names once per change (cached name→id in localStorage so the exclusion is live on the first paint of the next load). A feed that asks for one of those tags on purpose keeps it, so opening the SFW tag is not an empty page.
 - **Settings → Excluded Tags** spells out what is hidden: the SFW/Social toggle, the active exclusions as chips, presets (Anal, Fake Tits, Gay) and a searchable list of every tag with scene counts to add more. The For You block in Your Feeds shows the same list, so the default feed says what it leaves out.
 
-## Unreleased - a tag page that reads like discovery
+### a tag page that reads like discovery
 
 - **A tag is now six rows, not one grid with a sort switch.** Latest, Shuffle, Top rated, Most watched, Longest, and — the one that actually says something about a tag — **Often with <other tag>**: the tag counted across its scenes, wallpaper excluded (`All Sex`, `HD`, `Amateur`…), then the scenes carrying *both*, opened as an AND feed (`#/tagpair/<id>/<id>`). Superseded the old order chips; every row carries its own **Play** pill on the right of its title, so a row is a feed you can jump into rather than just a strip.
 - Every row is a horizontal strip with a 12 px gap and real snap points. Two layout bugs went with it: `.stk-card` carries a fixed 148 px width for strips, so inside `grid-template-columns: auto-fill` it spilled into the next column and the title collided — grids now let the column win (`.stk-grid > .stk-card { width: auto }`).
 - **Safe-for-work mode now blurs these cards.** `.stk-card-img` was never in the `.stk-sfw` list, so the tag page and every other card surface rendered in full colour with the blur toggle on. It is blurred, clipped to the card's radius so the halo cannot spill, and pressing a card peeks (`stk-peek`), same as a tile.
 - `TagRow` (title + hint + Play pill + strip) is the shared row shape; skeletons keep the row's height while the query is in flight.
 
-## Unreleased - thumb seeks, and a Marker at the scrub
+### thumb seeks, and a Marker at the scrub
 
 - **Double tap the edge of the video to jump 5 s.** The stage is cut into three stripes: the outer two are seek zones (200 px, or 33 % of the width on a phone, so the middle stripe always survives) and a double tap in one moves the playhead ∓5 s and leaves a ring with the step on that half. The middle stripe keeps the portrait crop cycle. Two taps that straddle two stripes are swallowed rather than reframing anything. Settings → Appearance → "Double-tap edges to seek" turns it off.
 - **Scrub, push up, let go: add a marker without leaving the timeline.** 96 px of upward travel while scrubbing arms a **＋ Marker** bubble above the playhead with the in point frozen at that frame; the same thumb lands on it and releasing opens the marker sheet at that time. The bubble is hit-tested with 30 px of slack and turns solid red while the finger is on it. It never steals the pointer, so a scrub that does not arm still ends as a plain scrub.
 
-## Unreleased - markers by name
+### markers by name
 
 - **The markers page lists names, not markers.** It loaded 300 markers and drew a row each — "Blowjob" forty times over. It now loads titles only (13k is ~320 KB and a third of a second), folds them into name + count and draws one pill per name, most-used first, with search and `+ 40 more`. Tapping a pill plays that name as its own feed (`#/markers/name/<name>`) — every marker sharing it, in random order, each from its own in point.
 - **`ops/marker-names.py` consolidated the names the pills exposed.** wario went from 552 distinct titles to 211: case and spacing (`blowjob` / `Blow Job` / `Blowjob`), scrape noise (`_AI`, `[TsTrade]`), camera suffixes (`- POV`, `sideview`, `frontview`), performer prefixes (`Scarlett doggy`), and aliases onto the tag vocabulary's spelling (`Doggystyle` → `Doggy Style`, `Deep Throat` → `Deepthroat`, `Titty Fuck` → `Titfuck`, `Spoon` → `Spooning`, `Pile Driver` → `Piledriver`, `Pussy Licking` → `Pussy Eating`). 5,256 markers rewritten.
@@ -27,21 +85,21 @@
 - **A number that is the point survives**: `Doggy 9` stays `Doggy 9`, `2nd cumshot` becomes `Second Cumshot`, and a leading number is never read as a performer name.
 - Titles were backed up before the rewrite: `~/backups/{wario,of}-marker-titles-2026-11-25.json`.
 
-## Unreleased - marker picker
+### marker picker
 
 - **The Add Marker picker is the add-tag picker minus the sections that describe
   a person, not a moment.** It draws Category, Content Format, Positions & Acts
   and Fetish Tags; Ethnicity and Body are hidden. Same section list, same chips,
   same category drawer — one vocabulary, one filter.
 
-## Unreleased - caption
+### caption
 
 - **The hashtag strip is gone from the player.** A clip's tags are something to
   check and edit, not to read while watching; the rail's add-tag button opens the
   sheet, and the scene's own tags are still marked there ("on scene"). The strip's
   code is intact behind `SHOW_CAPTION_TAGS`, off.
 
-## Unreleased - one tag schema
+### one tag schema
 
 - **Six sections, in this order: Ethnicity, Category, Content Format, Body, Positions & Acts, Fetish Tags.** The scene sheet, the marker sheet and the performer body-tag panel all read the same lists (`TAG_SHEET_SECTIONS`), so a tag cannot mean one thing on a clip and something else on a performer.
 - **Category is the one exclusive pair.** `Solo` and `Sextape` cannot both be on; each owns a drawer (`Striptease/Toys/Shower`, `BG/GG/Group/Cuckold`). Picking a child implies its parent, switching parents clears the previous parent's children, and an orphaned child can no longer be saved — verified: Solo+Toys → switch → Sextape+GG writes exactly `Sextape` + `GG` and `Toys` never touches the scene.
@@ -49,13 +107,13 @@
 - **The sheet opens with no network at all.** It used to fetch the whole vocabulary and 9 ethnicity thumbnails on open — 4.36 MB decoded as the modal appeared, which is what made it chug. Ethnicity is now a text pill, and ids are resolved on commit. Measured open time: 71 ms → 14 ms, images 9 → 0.
 - **Taxonomy edits:** Positions & Acts loses `Gangbang`, `Group Sex`, `Threesome`, `Lesbian`, `VR`, `Webcam`; Fetish loses `Cuckold`; `Cuckhold` is created as `Cuckold`. Ethnicity is now Asian, Ebony, Latina, White, Middle Eastern, Indian (Ebony still writes `Black` + `Ebony`, and still tags the performer when she has no ethnicity yet). Body is Big Tits, Big Ass, Curvy, Petite, Fit / Athletic.
 
-## Unreleased - one tag sheet
+### one tag sheet
 
 - **The four tag surfaces are one component.** `TagSheetShell` owns the backdrop, the sheet geometry (fixed `min(78vh, 620px)`), the title bar with its close button, the scrolling body and the footer slot; the callers now supply content only. Before this, body tags had no height and collapsed into a short 100%-wide strip while the tag sheet was a tall panel — same bottom-sheet family, four different shapes.
 - Migrated: **Add tags** (`t`), **Add Marker** (`m`), **More Tags** (`…more`) and the performer's **Body tags**. Measured after: all three openable surfaces report the identical box — top 224, height 620, width 390 on a 390×844 viewport.
 - Nothing about the behaviour moved: the tag field still closes a tag on `,`/Tab and Title-Cases it, the marker sheet still fills its name from a chip, and body tags still queue the `TagSync` job.
 
-## Unreleased - bulk writes run on the server
+### bulk writes run on the server
 
 - **Body-tag sync is a Stash job, not a browser loop.** `ops/attrSync.js` (plugin task `TagSync`, `interface: js`) applies attributes to every scene and image of a performer inside the Stash process: it keeps writing when the panel is closed, reports real progress in the queue, and can be stopped there.
 - **Cost is per row, not per tag**: measured 650 ms/scene, 1 scene × 5 tags = 660 ms, 2 scenes × 5 tags = 1333 ms. The task therefore groups rows by their exact tag set and writes each row once — three tags on one scene is one write, not three.
@@ -64,7 +122,7 @@
 - **`stopJob` takes `job_id` directly** — `stopJob(job_id: $id)`, not `stopJob(input: { job_id: ... })`; the wrapped form is a 422 and the Stop button never worked.
 - **Embedded plugin JS gotchas**, worth remembering: args arrive as `input.Args` (capitalised, goja exposes Go fields), the returned object needs a capitalised `Output`, and `runPluginOperation` (synchronous) deadlocks on bulk writes — only `runPluginTask` is safe.
 
-## Unreleased - marker compilation feeds
+### marker compilation feeds
 
 - **A marker-tag chip on the Markers page now plays, it no longer filters.**
   Tapping a chip opens that tag's marker feed (`#/markers/<tag>/<name>`): every
@@ -79,7 +137,7 @@
   button on a tag row and the `#/markers/<id>` deep link use, both of which were
   broken by the same clause.
 
-## Unreleased - typing tags
+### typing tags
 
 - **`T` tags the clip you are watching**: the sheet opens with the caret in the
   field, so the whole flow is keyboard. Comma or Tab closes the word into a pink
@@ -100,7 +158,7 @@
   *and* to the performer, and **Undo** removes exactly the tags that write added —
   it is a snapshot, not a marker tag.
 
-## Unreleased - modals
+### modals
 
 - **Every dialog dims the page by 50% and nothing else.** One scrim colour
   (`rgba(0,0,0,.5)`) for the sheets, the popups, the people menu, the profile
@@ -110,7 +168,7 @@
   rail menu, right-click menu, drawer and picker all have a solid fill
   (`#141416`); the sheets keep their own `#101010`.
 
-## Unreleased - markers on the fly
+### markers on the fly
 
 - **`M` adds a marker at the playhead** instead of toggling mute (mute stays a
   visible control in the clip panel). Right-clicking the video offers the same
@@ -127,7 +185,7 @@
   black-and-white `auto` ring on `:focus-visible`, which read as an outlined
   square over the video on a laptop or a remote.
 
-## Unreleased - feed chrome
+### feed chrome
 
 - **Hashtags are one line.** Whatever does not fit is cut and the strip ends in
   "…more", which opens a **More Tags** sheet with every tag as a chip. Pure React
@@ -139,7 +197,7 @@
 - **The profile tab bar is a fixed widget**: it sticks to the top of the pane, with
   the tile-size toggle locked to its right edge.
 
-## Unreleased - profile identity stack
+### profile identity stack
 
 - **Performer tags are gone from the profile strip.** The only performer tags this
   library carries are award tags, so the row was removed outright and `tags` dropped
@@ -154,7 +212,7 @@
 - **"View on Stash" moved off the header** into the ⋯ menu, which now sits beside the
   Highlight reel button instead of floating at the top right.
 
-## Unreleased - profile header without a banner
+### profile header without a banner
 
 - **The performer header is a plain identity row.** No cover art behind it: avatar on
   the left, then the name with a favourite heart beside it (one tap on, one tap off,
@@ -167,14 +225,14 @@
 - **Desktop tiles are 200 px wide** (were 224) and the profile page no longer caps at
   1180 px, so the grid uses the whole pane.
 
-## Unreleased - no swipe-right to profile
+### no swipe-right to profile
 
 - **Swipe right no longer opens the performer page.** The shortcut swallowed the right
   half of the screen, which is hold-to-fast-forward, so a slightly diagonal hold turned
   into a profile jump or a dead gesture. Rightward drags scrub the clip now; a leftward
   drag past ~120 px still steps the channel carousel.
 
-## Unreleased - tag autocomplete in the feed builder
+### tag autocomplete in the feed builder
 
 - **New feed → Tags is a type-to-search field.** Any tag in the library can be picked
   from a live results list (debounced 180 ms, `findTags(filter:{q})` sorted by scene
@@ -185,7 +243,7 @@
   narrowed by tag; the AND/OR switch appears once a tag is picked. Saved feeds reload
   their chips by name (`findTag(id)`) even when the tag is outside the top 200.
 
-## Unreleased - View on Stash
+### View on Stash
 
 - A **View on Stash** pill centred at the top of every profile opens the same page in
   Stash itself in a new tab: the performer record, or — for a folder profile — the scene
@@ -193,7 +251,7 @@
   runs, so the counts match. The pill is a sibling of the cover, not a child: the
   safe-for-work blur is a `filter` on the cover and would blur anything inside it.
 
-## Unreleased - pull to refresh, near-ratio crop
+### pull to refresh, near-ratio crop
 
 - **Pull to refresh**: at the first clip, pulling down shows an indicator and reloading
   the feed once past ~120 px; anywhere else a pull down still steps back a clip.
@@ -206,7 +264,7 @@
 - Fixed a framing bug where every other clip came up uncropped: a prewarmed clip fires
   `canplay` before it becomes active, so the reset on clip change was the last word.
 
-## Unreleased - quick menu, autoscroll
+### quick menu, autoscroll
 
 - Quick menu, in the order it is used: **Mark for Delete** (the old flag, now named
   plainly), **Speed** centred with 0.5x / 1x / 2x, **Clear Display**, **Auto-Scroll**,
@@ -221,7 +279,7 @@
   while the clip is paused or a menu/sheet is open, and a clip that ends first just
   advances. The switch is remembered in `localStorage` (`stashTok.autoScroll`).
 
-## Unreleased - desktop shell, discover, favourites, thumbnails
+### desktop shell, discover, favourites, thumbnails
 
 Desktop mode and the browsing surfaces, plus the fixes found while profiling them.
 

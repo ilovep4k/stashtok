@@ -36,7 +36,7 @@
     return api.ReactDOM.createPortal(children, PORTAL);
   }
 
-  const PLUGIN_ID = "stashTok";
+  const PLUGIN_ID = "stashtok";
   const ROUTE = "/stashtok";
   const LEGACY_ROUTES = ["/stash-tok", "/plugin/stashTok"];
   const FEEDS_KEY = "stashTok.feeds.v1";
@@ -80,9 +80,6 @@
   /* pull the first clip down this far to reload the feed */
   const REFRESH_PX = 120;
   const MAX_ZOOM = 8;
-  const HEART_POP_MS = 700;
-  /* portrait auto-crop: 25 % of the width off each side leaves the middle half */
-  const CROP_SIDE = 0.25;
   /* a tap only pauses after this long, so a double tap can still win */
   const TAP_WAIT_MS = 300;
   /* a second tap up to here is a double tap and zooms; after this it is a new tap */
@@ -93,7 +90,6 @@
      no centre to double tap for the crop cycle. */
   const EDGE_ZONE_PX = 200;
   const EDGE_ZONE_RATIO = 0.33;
-  const SEEK_STEP = 5;
   /* A rush of edge double taps is one scrub, not ten gestures, so the jump grows
      with the streak: 5, 5, 10, 10, 15, 15, then 30 for every tap after that. The
      pause is what tells the app the rush is over; a change of side is a new one. */
@@ -142,6 +138,8 @@
     folder: "M3.5 7.5A1.5 1.5 0 0 1 5 6h3.6l1.9 2.4H19a1.5 1.5 0 0 1 1.5 1.5V18A1.5 1.5 0 0 1 19 19.5H5A1.5 1.5 0 0 1 3.5 18V7.5z",
     /* four panes: the tile-size toggle at the end of the profile bar */
     gallery: "M4 4.6h6.4v6.4H4zM13.6 4.6H20v6.4h-6.4zM4 13.6h6.4V20H4zM13.6 13.6H20V20h-6.4z",
+    /* two tall panels: the two-up scene view */
+    cards: "M4.2 5.5h6.2v13H4.2zM13.6 5.5h6.2v13h-6.2z",
     chapter: "M6.5 4.5h11v15.2l-5.5-3.9-5.5 3.9V4.5z",
     video: "M3.5 6.5h11.5v11H3.5zM15 10.2l5.5-2.7v9l-5.5-2.7",
     music: "M9 18.5V7.2l10-2v11.1M9 18.5a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 0 1 4.8 0zM19 16.3a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 0 1 4.8 0z",
@@ -163,55 +161,6 @@
     lock: "M6.5 10.5h11a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19v-7a1.5 1.5 0 0 1 1.5-1.5zM8.2 10.5V7.8a3.8 3.8 0 0 1 7.6 0v2.7",
   };
 
-  /* ---- thumbnails ------------------------------------------------- *
-   * Stash cannot resize on the fly, so a sidecar renders 320 px JPEGs.
-   * THUMB_BASE is set from plugin config, or guessed from the port the app
-   * is served on (9997 -> :18997, 9998 -> :18996). If the service is down the
-   * <img> falls back to the original URL, so nothing breaks.               */
-
-  let THUMB_BASE = null;
-  /* QA hook: how the thumbnail path is behaving right now */
-  if (typeof window !== "undefined") {
-    window.__stkThumb = () => ({ base: THUMB_BASE });
-  }
-
-  /* The resizing sidecar sits beside each instance: 9997 -> 18997, 9998 -> 18996.
-     A viewport served from any other port (a QA proxy, a tunnel) has no known
-     sidecar, so it keeps Stash's own images. */
-  const THUMB_PORTS = { 9997: 18997, 9998: 18996, 18997: 18997, 18996: 18996 };
-
-  function guessThumbBase() {
-    try {
-      const override = new URLSearchParams(window.location.search).get("thumbs");
-      if (override) return override === "off" ? "" : override;
-    } catch (e) {
-      /* ignore */
-    }
-    const loc = window.location;
-    const mapped = THUMB_PORTS[Number(loc.port)];
-    if (!mapped) return "";
-    return `${loc.protocol}//${loc.hostname || "127.0.0.1"}:${mapped}`;
-  }
-
-  function thumbWidth(width) {
-    /* `width` is the CSS box the image is drawn into, so retina gets the pixels
-       it actually needs. Grid tiles do not know their size at render time and
-       pass nothing: 320 device px covers a ~160 px tile at 2x, and asking for
-       more is what made every grid pad out half a gigabyte of bitmaps. Rounded
-       to 80 px steps so the sidecar cache stays small. */
-    if (!width) return 320;
-    const dpr = Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
-    const want = Math.round((width * dpr) / 80) * 80;
-    return Math.max(80, Math.min(1280, want));
-  }
-
-  function thumbSrc(raw, width) {
-    if (!raw || !THUMB_BASE) return raw;
-    const match = /^(?:.*)?\/(scene|performer|image)\/([^/]+)\//.exec(raw);
-    if (!match) return raw;
-    const [, kind, id] = match;
-    return `${THUMB_BASE}/t/${kind}/${id}?w=${thumbWidth(width)}`;
-  }
 
   /* ---- discover dashboard ------------------------------------------- *
    * stashy's home in one screen: a stats strip and a horizontal row per
@@ -266,95 +215,17 @@
      tiles that actually entered the viewport. `loading=lazy` holds far-off images
      back, and a timeout set at mount would fire while they are still waiting
      their turn — which used to mark a working service as dead. */
-  let THUMB_IO = null;
-  const THUMB_PENDING = new Map();
-
-  function whenOnScreen(el, fn) {
-    if (typeof IntersectionObserver === "undefined") {
-      fn();
-      return () => {};
-    }
-    if (!THUMB_IO) {
-      THUMB_IO = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (!entry.isIntersecting) return;
-            const cb = THUMB_PENDING.get(entry.target);
-            if (!cb) return;
-            THUMB_PENDING.delete(entry.target);
-            THUMB_IO.unobserve(entry.target);
-            cb();
-          });
-        },
-        { rootMargin: "300px" }
-      );
-    }
-    THUMB_PENDING.set(el, fn);
-    THUMB_IO.observe(el);
-    return () => {
-      THUMB_PENDING.delete(el);
-      if (THUMB_IO) THUMB_IO.unobserve(el);
-    };
-  }
-
-  function Thumb({ src, className, width }) {
-    const imgRef = useRef(null);
-    const [fallback, setFallback] = useState(false);
-    const fallbackTimer = useRef(0);
-    const primary = src && !fallback ? thumbSrc(src, width) : src;
-    /* The thumbnail service is a second origin (host:18996/18997). If that port
-       is firewalled the request hangs instead of failing, which fires no onError
-       and leaves a blank tile forever — so once the tile is on screen and its
-       image still has not arrived, fall back to Stash's own screenshot. */
-    useEffect(() => {
-      window.clearTimeout(fallbackTimer.current);
-      setFallback(false);
-      if (!src || !THUMB_BASE || thumbSrc(src, width) === src) return undefined;
-      const el = imgRef.current;
-      let stop = () => {};
-      const arm = () => {
-        /* A cold cache renders on demand, so a tile deep in a fast scroll can
-           queue for a while. Swap this one to Stash's own image and leave the
-           service alone: a down sidecar costs every tile this wait, not the
-           session. */
-        window.clearTimeout(fallbackTimer.current);
-        fallbackTimer.current = window.setTimeout(() => setFallback(true), 6000);
-      };
-      /* the real clock starts when the request does, not when the tile scrolls
-         into view: `loading=lazy` may hold it back for a while yet */
-      if (el) {
-        el.__stkArm = arm;
-        stop = whenOnScreen(el, arm);
-      } else {
-        arm();
-      }
-      return () => {
-        stop();
-        window.clearTimeout(fallbackTimer.current);
-      };
-    }, [src, width]);
+  /** lazy thumbnail: a CSS background-image is fetched immediately even when the card
+      is far off screen; a real <img> with loading=lazy never even requests it. */
+  function Thumb({ src, className }) {
     if (!src) return null;
     return h("img", {
-      ref: imgRef,
       className: "stk-thumb" + (className ? " " + className : ""),
-      src: primary,
+      src,
       alt: "",
       loading: "lazy",
       decoding: "async",
       draggable: false,
-      onLoadStart: () => {
-        /* restart the grace clock now that this tile's request is really out */
-        const el = imgRef.current;
-        if (el && el.__stkArm && !fallback) el.__stkArm();
-      },
-      onLoad: () => window.clearTimeout(fallbackTimer.current),
-      onError: () => {
-        window.clearTimeout(fallbackTimer.current);
-        /* a 404 here is usually a performer with no image at all, which the
-           sidecar answers with the same 404 Stash would: fall back for this one
-           tile but keep the service (one bad id must not poison the session) */
-        if (!fallback && primary !== src) setFallback(true);
-      },
     });
   }
 
@@ -490,13 +361,48 @@
   let LIB_ROOTS = null;
   let LIB_ROOTS_PROMISE = null;
 
+  /* The root paths (the folders with no parent) never change unless a library is
+     added, but finding them means paging every folder in the library: 15k rows,
+     ~1.2 MB of JSON, eight round trips — on every cold start. Cached for a week;
+     anything that needs a refresh can clear the key. */
+  const ROOTS_CACHE_KEY = "stashTok.libraryRoots.v2";
+  const ROOTS_TTL_MS = 7 * 86400000;
+
+  function readRootsCache() {
+    try {
+      const held = JSON.parse(window.localStorage.getItem(ROOTS_CACHE_KEY) || "null");
+      if (held && Array.isArray(held.roots) && held.roots.length && Date.now() - held.at < ROOTS_TTL_MS) {
+        return held.roots;
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    return null;
+  }
+
+  function writeRootsCache(roots) {
+    try {
+      if (!roots.length) return;
+      window.localStorage.setItem(ROOTS_CACHE_KEY, JSON.stringify({ at: Date.now(), roots }));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
   /** Library roots are the folders Stash knows with no parent. */
   function loadLibraryRoots() {
     if (LIB_ROOTS) return Promise.resolve(LIB_ROOTS);
     if (LIB_ROOTS_PROMISE) return LIB_ROOTS_PROMISE;
+    const cached = readRootsCache();
+    if (cached) {
+      LIB_ROOTS = cached;
+      return Promise.resolve(LIB_ROOTS);
+    }
     LIB_ROOTS_PROMISE = (async () => {
       const roots = [];
-      for (let page = 1; page <= 6; page += 1) {
+      /* no fixed page cap: the library is bigger than 12k folders, and stopping
+         early used to lose whole roots */
+      for (let page = 1; page <= 40; page += 1) {
         const data = await gql(
           `query StashTokRoots($page: Int!) {
             findFolders(filter: { per_page: 2000, page: $page }) {
@@ -512,6 +418,7 @@
         if (folders.length < 2000) break;
       }
       LIB_ROOTS = roots.sort((a, b) => b.length - a.length);
+      writeRootsCache(LIB_ROOTS);
       return LIB_ROOTS;
     })().catch(() => {
       LIB_ROOTS = [];
@@ -580,9 +487,17 @@
   /** Stash signs stream URLs for its configured host; the signature 404s on any
    *  other host (LAN IP, reverse proxy). Prefer the unsigned path and keep the
    *  signed URL as a fallback for installs that require it. */
-  function streamSource(scene) {
+  function streamSource(scene, cfg, force) {
     const raw = rel(scene.paths && scene.paths.stream);
-    return { plain: raw.split("?")[0], signed: raw };
+    const plain = raw.split("?")[0];
+    /* Stash transcodes on the fly at `/scene/<id>/stream.mp4` (H.264, whatever
+       the source codec). It is the only way to play a container the browser
+       cannot decode — at the cost of CPU per viewer and no seeking, since the
+       endpoint ignores Range. */
+    if (cfg && cfg.transcodeIncompatible && scene && (force || !canDecode(scene))) {
+      return { plain: plain + ".mp4", signed: plain + ".mp4", transcoded: true };
+    }
+    return { plain, signed: raw };
   }
 
 
@@ -638,7 +553,10 @@
     return (scene.tags || []).some((tag) => String(tag.name).toLowerCase() === name);
   }
 
-  function isPlayable(scene) {
+  /** Can the browser decode this file as-is? The real question, independent of
+   *  the transcode setting: the player needs it to choose a source, and the feed
+   *  needs the looser answer below to decide whether to filter. */
+  function canDecode(scene) {
     const file = (scene.files && scene.files[0]) || {};
     const path = String(file.path || (scene.paths && scene.paths.stream) || "");
     const dot = path.lastIndexOf(".");
@@ -646,6 +564,14 @@
     if (BAD_EXT.indexOf(ext) >= 0) return false;
     const codec = String(file.video_codec || "").toLowerCase();
     return !BAD_CODEC.some((bad) => codec.indexOf(bad) === 0);
+  }
+
+  /** Is this scene playable *somehow*? With transcoding on every file is, because
+   *  Stash re-encodes it — so the feed keeps the scene and streamSource picks
+   *  the .mp4 endpoint. */
+  function isPlayable(scene, cfg) {
+    if (cfg && cfg.transcodeIncompatible) return true;
+    return canDecode(scene);
   }
 
   function pickStartAt(scene, cfg, spec) {
@@ -923,6 +849,16 @@
     if (type !== "shorts" && Number(minDur) > 0) {
       parts.push(`duration: { value: ${Number(minDur)}, modifier: GREATER_THAN }`);
     }
+    /* Resolution is compared by *bucket*, not by pixels, and Stash has no
+       greater-or-equal modifier: "720p and up" is the negation of "below 720p".
+       The 4K option deliberately starts at the 1440p bucket — Stash files a 3K
+       rip there, and starting at FOUR_K would drop every 3K scene. */
+    const minRes = spec.minResolution || "";
+    if (minRes === "HD") {
+      parts.push(`NOT: { resolution: { value: STANDARD_HD, modifier: LESS_THAN } }`);
+    } else if (minRes === "4K") {
+      parts.push(`NOT: { resolution: { value: QUAD_HD, modifier: LESS_THAN } }`);
+    }
     if (type === "favorites") {
       parts.push(`rating100: { value: 0, modifier: GREATER_THAN }`);
     }
@@ -1081,7 +1017,7 @@
     const windowDays = spec.windowDays !== undefined ? spec.windowDays : (cfg || {}).windowDays;
     const text = [
       POOL_EPOCH, spec.type || "foryou", spec.direction || "",
-      Number(minDur) || 0, Number(windowDays) || 0, spec.performerId || "",
+      Number(minDur) || 0, Number(windowDays) || 0, spec.minResolution || "", spec.performerId || "",
       spec.pathIncludes || "", effectiveTags(spec, cfg).tags.join(","), spec.tagMode || "",
       ((spec.performerTags || {}).tags || []).join("."), (spec.performerTags || {}).mode || "",
       spec.performerEthnicity || "",
@@ -1237,7 +1173,7 @@
     const byId = new Map(scenes.map((scene) => [String(scene.id), scene]));
     return ids
       .map((id) => byId.get(String(id)))
-      .filter((scene) => scene && scene.files && scene.files.length && isPlayable(scene) && !isFlagged(scene, cfg))
+      .filter((scene) => scene && scene.files && scene.files.length && isPlayable(scene, cfg) && !isFlagged(scene, cfg))
       .map((scene) => ({ key: "s" + scene.id, scene, startAt: pickStartAt(scene, cfg, spec), endAt: 0 }));
   }
 
@@ -1288,7 +1224,7 @@
     return {
       count: (data.findScenes && data.findScenes.count) || 0,
       items: scenes
-        .filter((scene) => scene.files && scene.files.length && isPlayable(scene) && !isFlagged(scene, cfg))
+        .filter((scene) => scene.files && scene.files.length && isPlayable(scene, cfg) && !isFlagged(scene, cfg))
         .map((scene) => ({ key: "s" + scene.id, scene, startAt: pickStartAt(scene, cfg, spec), endAt: 0 })),
     };
   }
@@ -1352,7 +1288,7 @@
             marker.scene &&
             marker.scene.files &&
             marker.scene.files.length &&
-            isPlayable(marker.scene) &&
+            isPlayable(marker.scene, cfg) &&
             !isFlagged(marker.scene, cfg)
         )
         .map((marker) => ({
@@ -1392,7 +1328,7 @@
     return {
       count: (data2.findScenes && data2.findScenes.count) || 0,
       items: scenes
-        .filter((scene) => scene.files && scene.files.length && isPlayable(scene) && !isFlagged(scene, cfg))
+        .filter((scene) => scene.files && scene.files.length && isPlayable(scene, cfg) && !isFlagged(scene, cfg))
         .map((scene) => ({ key: "s" + scene.id, scene, startAt: pickStartAt(scene, cfg, spec), endAt: 0 })),
     };
   }
@@ -1401,6 +1337,9 @@
   /* ---- routing ----------------------------------------------------- */
 
   function baseRoot() {
+    /* a standalone page (the plugin's own document) sets the prefix, so the hash
+       router stays on that document instead of rewriting to Stash's /stashtok */
+    if (typeof window !== "undefined" && window.__stkBase) return window.__stkBase;
     const match = window.location.pathname.match(/^(.*?\/(?:stashtok|stash-tok))(\/|$)/);
     return match ? match[1] : ROUTE;
   }
@@ -1460,13 +1399,31 @@
   /* the clip on screen, so a route written by the feed is not mistaken for a navigation */
   const clipState = { sceneId: null };
 
+  /* What the open performer page can offer the drawer. The drawer is the app's
+     only menu, so the page publishes its own two links here instead of drawing a
+     second popup over the content. */
+  const profileActions = { stashLink: "", folder: "", folderProfile: false };
+
   function currentRoute() {
     return window.location.hash.replace(/^#\/?/, "");
   }
 
   let NAV_DEPTH = 0;
+  /* Assigning location.hash fires popstate as well as hashchange. The old
+     handler treated that as a back move and decremented the depth immediately,
+     so after any navigation the depth was 0 again and the feed's Back control
+     took its fallback branch (show the performer) instead of history.back(). */
+  let SELF_NAV = 0;
   window.addEventListener("popstate", () => {
+    if (SELF_NAV > 0) {
+      SELF_NAV -= 1;
+      return;
+    }
     if (NAV_DEPTH > 0) NAV_DEPTH -= 1;
+  });
+  /* a browser that fires only hashchange for a fragment write still clears it */
+  window.addEventListener("hashchange", () => {
+    if (SELF_NAV > 0) SELF_NAV -= 1;
   });
 
   function goTo(path, replace) {
@@ -1476,6 +1433,7 @@
     if (replace) window.history.replaceState({}, "", baseRoot() + next);
     else {
       NAV_DEPTH += 1;
+      SELF_NAV += 1;
       window.location.hash = next;
     }
   }
@@ -1507,7 +1465,7 @@
     return {
       count: out.length,
       items: out
-        .filter((scene) => scene.files && scene.files.length && isPlayable(scene) && !isFlagged(scene, cfg))
+        .filter((scene) => scene.files && scene.files.length && isPlayable(scene, cfg) && !isFlagged(scene, cfg))
         .map((scene) => ({ key: "s" + scene.id, scene, startAt: pickStartAt(scene, cfg, spec), endAt: 0 })),
     };
   }
@@ -1577,6 +1535,19 @@
     return data.bulkPerformerUpdate;
   }
 
+  /* Ethnicity is a field on the person, not a tag on the clip: writing it here
+     is what makes a feed like "black performers + toys" possible at all. */
+  async function setPerformerEthnicity(performerId, value) {
+    if (!performerId || !value) return null;
+    const data = await gql(
+      `mutation StashTokSetEthnicity($id: ID!, $value: String!) {
+        performerUpdate(input: { id: $id, ethnicity: $value }) { id name ethnicity }
+      }`,
+      { id: String(performerId), value: String(value) }
+    );
+    return (data && data.performerUpdate) || null;
+  }
+
   /* undo is only safe for tags this sheet actually added: removal takes exact
      ids, so a tag the scene already had must never be in the list */
   async function removeSceneTags(sceneId, tagIds) {
@@ -1618,13 +1589,13 @@
      and Fetish are in popularity order — the first eight carry most of the
      tagging, the rest reveal eight at a time. */
   const ETHNICITY_TAGS = [
-    { name: "Asian", performer: ["Asian"], scene: ["Asian"] },
+    { name: "Asian", field: "Asian", performer: ["Asian"], scene: ["Asian"] },
     /* Black and Ebony travel together: the library tags both on a black scene */
-    { name: "Ebony", performer: ["Black", "Ebony"], scene: ["Black", "Ebony"] },
-    { name: "Latina", performer: ["Latina"], scene: ["Latina"] },
-    { name: "White", performer: ["White"], scene: ["White"] },
-    { name: "Middle Eastern", performer: ["Middle Eastern"], scene: ["Middle Eastern"] },
-    { name: "Indian", performer: ["Indian"], scene: ["Indian"] },
+    { name: "Ebony", field: "Black", performer: ["Black", "Ebony"], scene: ["Black", "Ebony"] },
+    { name: "Latina", field: "Latin", performer: ["Latina"], scene: ["Latina"] },
+    { name: "White", field: "Caucasian", performer: ["White"], scene: ["White"] },
+    { name: "Middle Eastern", field: "Middle Eastern", performer: ["Middle Eastern"], scene: ["Middle Eastern"] },
+    { name: "Indian", field: "Indian", performer: ["Indian"], scene: ["Indian"] },
   ];
 
   /* Category is the one mutually exclusive pair, and each parent owns a drawer
@@ -1635,10 +1606,6 @@
     Sextape: ["BG", "GG", "Group", "Cuckold"],
   };
   const CATEGORY_PARENTS = Object.keys(CATEGORY_TAGS);
-  /* SFW and Social are not part of the Solo/Sextape pair — they describe how a
-     scene was produced, not what is in it — so they sit beside the pair as
-     ordinary tags and can be on at the same time as either. */
-  const CATEGORY_STANDALONE = ["SFW", "Social"];
 
   const CONTENT_TAGS = ["Full Scene", "Short Clip", "Livestream", "Compilation"];
   const BODY_TAGS = ["Big Tits", "Big Ass", "Curvy", "Petite", "Fit / Athletic"];
@@ -1669,6 +1636,115 @@
     Threesome: ["FFM", "MMF", "Double Penetration", "Eiffel Tower"],
     Standing: ["Standing Doggy", "Standing 69"],
   };
+  /* ---- position artwork -------------------------------------------------
+     The stick-figure set lives in assets/ and is compiled by
+     tools/position-icons.py into icons.js: a name -> data-URI map. A chip
+     draws it as a CSS mask, so the glyph takes the chip's own colour — white
+     on pink when the position is picked — instead of staying a fixed picture.
+     A name with no artwork keeps its text alone, so a half-finished set never
+     leaves a hole in the row. */
+  const POSITION_ICONS = (typeof window !== "undefined" && window.STK_POSITION_ICONS) || {};
+  const POSITION_ICON_BY_KEY = {};
+  Object.keys(POSITION_ICONS).forEach((name) => {
+    /* the chip list is user-editable and re-cased by hand, so match loosely */
+    POSITION_ICON_BY_KEY[String(name).trim().toLowerCase()] = 'url("' + POSITION_ICONS[name] + '")';
+  });
+  function positionIcon(name) {
+    return POSITION_ICON_BY_KEY[String(name || "").trim().toLowerCase()] || "";
+  }
+  function positionIconNode(name, className) {
+    const mask = positionIcon(name);
+    if (!mask) return null;
+    return h("span", {
+      className: "stk-tagicon" + (className ? " " + className : ""),
+      "aria-hidden": "true",
+      style: {
+        WebkitMaskImage: mask,
+        maskImage: mask,
+      },
+    });
+  }
+
+  /* A job that reports no progress still has to look alive. Seconds on the
+     clock are the honest signal while one bulk write is in flight — Stash hands
+     back a percent only when the write returns (see ops/attrSync.js). */
+  function jobElapsedSeconds(job) {
+    return job && job.startedAt ? Math.max(0, Math.round((Date.now() - job.startedAt) / 1000)) : 0;
+  }
+
+  /* ---- time left -------------------------------------------------------
+     A constant seconds-per-row would be wrong on every machine but the one it
+     was measured on, and wrong on this one the moment the box gets busy. So the
+     estimate is measured, not known: every poll appends a (time, percent)
+     sample and the finish time is re-derived from the samples each time.
+
+     Rate comes from the most recent completed chunk, damped 80/20 with the
+     run's average, so a machine under load moves its own finish time within a
+     step of getting slower — and one lucky chunk cannot promise a time the
+     machine will not keep. Between chunks the estimate is decremented by the
+     time the in-flight chunk has already been running, so it counts down
+     instead of freezing. */
+  function etaSeconds(samples) {
+    if (!samples || samples.length < 2) return null;
+    const last = samples[samples.length - 1];
+    const open = Math.max(0, 1 - (last.p || 0));
+    if (open <= 0) return 0;
+    /* Only a change in percent carries speed. The samples in between are the
+       clock ticking while one chunk is being written, and reading a rate off
+       them makes the estimate climb the longer a write takes — the one thing a
+       time-left must never do. So the rate comes from the last step's own
+       duration, damped with the run's average so a single slow round-trip
+       cannot halve the estimate. */
+    let lastRate = 0;
+    let lastAt = 0;
+    let prevAt = samples[0].t;
+    for (let i = 1; i < samples.length; i += 1) {
+      const dP = samples[i].p - samples[i - 1].p;
+      if (!(dP > 0)) continue;
+      /* measure the chunk from the last change, not from the last poll: the
+         poll only finds out about it a beat later, and a 1.2 s poll interval
+         would otherwise credit a 10 s chunk to 1.2 s. */
+      lastRate = dP / Math.max(1, samples[i].t - prevAt);
+      lastAt = samples[i].t;
+      prevAt = samples[i].t;
+    }
+    if (!(lastRate > 0)) return null;
+    const overall = (last.p - samples[0].p) / Math.max(1, last.t - samples[0].t);
+    const rate = overall > 0 ? lastRate * 0.8 + overall * 0.2 : lastRate;
+    if (!(rate > 0)) return null;
+    /* the chunk in flight has been running since the last step: take that off
+       the total, so the number counts down instead of freezing for ten seconds
+       and then jumping. rate is per millisecond, hence the /1000. */
+    const inFlight = lastAt ? Math.max(0, last.t - lastAt) / 1000 : 0;
+    const base = open / rate / 1000;
+    /* A slowdown only becomes visible when the slower chunk lands, so during
+       that one chunk the estimate is still optimistic. Floor it at 40% of
+       itself rather than letting it slide to zero and sit there screaming
+       "2s left" for twenty seconds; the next step corrects it. */
+    return Math.max(3, base - inFlight, base * 0.4);
+  }
+
+  function formatEta(seconds) {
+    if (seconds == null || !isFinite(seconds)) return "";
+    const s = Math.max(0, Math.round(seconds));
+    if (s < 60) return s + "s";
+    /* a clock that counts seconds on a minutes-long job is noise, so round */
+    const m = Math.round(s / 10) * 10;
+    if (m < 3600) {
+      const mm = Math.floor(m / 60);
+      const ss = m % 60;
+      return mm + "m" + (ss ? " " + ss + "s" : "");
+    }
+    return Math.floor(m / 3600) + "h " + Math.round((m % 3600) / 60) + "m";
+  }
+
+  /* the one sentence the panel prints about time left; empty while the job has
+     not produced a step worth measuring */
+  function jobEtaLabel(job) {
+    if (!job || job.eta == null) return "";
+    return "about " + formatEta(job.eta) + " left";
+  }
+
   const FETISH_TAGS = [
     "BDSM", "Bondage", "Choking", "Domination", "Submission", "Roleplay", "Foot Fetish", "Interracial",
     "BBC", "Femdom", "Spanking", "Exhibitionism", "Voyeur", "Blindfold", "Latex", "Leather",
@@ -1742,7 +1818,7 @@
     return names.map((name) => {
       const known = ETHNICITY_TAGS.find((row) => row.name.toLowerCase() === String(name).toLowerCase());
       if (known) return known;
-      return { name: String(name), performer: [String(name)], scene: [String(name)] };
+      return { name: String(name), field: String(name), performer: [String(name)], scene: [String(name)] };
     });
   }
 
@@ -1818,19 +1894,6 @@
     return match((scene.tags || []).map((tag) => String(tag.name || "")));
   }
 
-  /* kept for the tag sheet, which asks about one performer */
-  function ethnicityOf(performer, lists) {
-    if (!performer) return "";
-    const hay = [String(performer.ethnicity || "")]
-      .concat((performer.tags || []).map((tag) => String(tag.name || "")))
-      .join(" ")
-      .toLowerCase();
-    if (!hay.trim()) return "";
-    const hit = ethnicityRows(lists).find((row) =>
-      row.performer.concat(row.scene).some((name) => hay.includes(String(name).toLowerCase()))
-    );
-    return hit ? hit.name : "";
-  }
 
   /* Attributes belong to a person, not a clip: they are the tags the performer
      page may push across every scene of a performer. Ebony carries its scene
@@ -1981,7 +2044,8 @@
 
   function pluginSettingsFrom(settings) {
     const plugins = (settings && settings.plugins) || {};
-    return plugins[PLUGIN_ID] || plugins.StashTok || {};
+    /* the old id is read too, so a config saved before the rename survives */
+    return plugins[PLUGIN_ID] || plugins.stashTok || plugins.StashTok || {};
   }
 
   function readConfig(settings) {
@@ -2000,8 +2064,8 @@
       sfw: raw.sfw === true,
       // 10s keeps 2-second clips out without cutting whole folders
       minDuration: raw.minDuration == null ? 10 : Number(raw.minDuration),
-      /* "" = auto-guess from the port, "off" = always use Stash's own images */
-      thumbBase: typeof raw.thumbBase === "string" ? raw.thumbBase : "",
+      /* play files the browser cannot decode, via Stash's on-the-fly transcode */
+      transcodeIncompatible: raw.transcodeIncompatible === true,
       /* Settings → Customize StashTok: the chip lists (order included) and the
          defaults a new marker or tag session opens on. Stored on the server so
          it survives a new browser; a string is accepted because the plugin map
@@ -2671,6 +2735,13 @@ void main() {
   /* the "swipe here" hint is shown once per session, not on every clip */
   let vrHintShown = false;
 
+  /* The most a phone's VR path will ever work with, in pixels across. A 3x rule
+     on a dpr-3 phone asks for a ~4.3K texture out of an 8K equirect frame, and an
+     iPhone pays for that every frame in upload and decode until it throttles.
+     2048 is still wider than the screen's own pixel count, so nothing that is
+     actually visible is lost. */
+  const VR_PHONE_MAX_W = 2048;
+
   function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource }) {
     const canvasRef = useRef(null);
     /* non-empty when the GL path could not run: shown in place of the canvas so a
@@ -2893,7 +2964,10 @@ void main() {
            is the native 4320-wide VR frame, so the fisheye shrink stops throwing
            detail away before the shader even samples it. Capped by the source and
            by what this GPU will hold. */
-        const wanted = Math.max(720, Math.min(maxTex, Math.round(w * 1.15 * 3)));
+        let wanted = Math.max(720, Math.min(maxTex, Math.round(w * 1.15 * 3)));
+        /* a phone gets 2K and no more: see VR_PHONE_MAX_W */
+        const phone = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+        if (phone) wanted = Math.min(wanted, VR_PHONE_MAX_W);
         const texW = Math.min(vw, wanted);
         const texH = Math.max(2, Math.round((texW * vh) / Math.max(1, vw)));
         const master = videoRef.current;
@@ -3521,6 +3595,16 @@ void main() {
     /* the list is the default: the fan swept nicely but read worse in the hand.
        Fan is still one toggle away in Customize. */
     const expandStyle = (customize && customize.expandStyle === "fan") ? "fan" : "list";
+    /* where an ethnicity chip lands. "both" (the default) also tags the clip,
+       which is a real fact about that clip — a black performer in a scene is
+       worth a scene tag — but it is a copy of the field and only the field is
+       authoritative for a feed. "performer" writes the person alone; "off"
+       hides the row and the chips. */
+    const ethWriteMode = ["both", "performer", "off"].indexOf(customize && customize.ethWrite) >= 0
+      ? customize.ethWrite
+      : "both";
+    const ethWritePerformer = ethWriteMode !== "off";
+    const ethWriteTag = ethWriteMode === "both";
     const ethTargets = useCallback(
       (scene) =>
         ((scene && scene.performers) || []).filter((person) => {
@@ -3575,6 +3659,18 @@ void main() {
       }
     }, []);
     const [streamFallback, setStreamFallback] = useState(false);
+    /* scenes the browser could not decode even though their codec looked fine:
+       the list cannot know every case (HEVC plays in Safari, not in Chrome), so
+       the player decides at runtime and re-renders that clip from the transcode */
+    const [transcodeIds, setTranscodeIds] = useState(() => new Set());
+    const markTranscode = useCallback((id) => {
+      setTranscodeIds((cur) => {
+        if (cur.has(id)) return cur;
+        const next = new Set(cur);
+        next.add(id);
+        return next;
+      });
+    }, []);
     const [failCount, setFailCount] = useState(0);
     const lastTimePush = useRef(0);
     /* where the playhead actually was, kept outside the video element: iOS wipes
@@ -3654,6 +3750,10 @@ void main() {
     /* set when a scene has several women with no ethnicity: the marker keeps
        its tags, this asks whose profile the ethnicity is written to */
     const [markerEthPick, setMarkerEthPick] = useState(null);
+    /* who "Set ethnicity for:" writes to. Unset means the first eligible
+       performer on the scene; the chevron only shows when a second one exists. */
+    const [ethTargetId, setEthTargetId] = useState(null);
+    const [ethPickOpen, setEthPickOpen] = useState(false);
     /* the family pill whose variants are floating above the thumb. `sheet`
        decides what a pick means: the marker's act, or one more tag. */
     const [pillPop, setPillPop] = useState(null);
@@ -3886,12 +3986,12 @@ void main() {
              shows live video instead of a still sliding in */
           if (typeof target.requestVideoFrameCallback === "function") {
             target.requestVideoFrameCallback(() => target.classList.add("stk-frame-ready"));
-          } else {
-            target.addEventListener("playing", () => target.classList.add("stk-frame-ready"), { once: true });
           }
+          target.addEventListener("playing", () => target.classList.add("stk-frame-ready"), { once: true });
         };
-        if (target.readyState >= 2) start();
-        else target.addEventListener("canplay", start, { once: true });
+        /* start now, not on canplay: play() at metadata already buffers, and
+           waiting for canplay costs the whole fetch on a slow clip */
+        start();
       } catch (e) { /* a neighbour that will not start is not worth a crash */ }
     };
     useLayoutEffect(() => {
@@ -4757,10 +4857,64 @@ void main() {
       [activeVideo, cropKind, applyTransform, prefs.cropPercent]
     );
 
+    /* A neighbour has to look like the clip it is about to become: same crop,
+       same fit, from its own decoded size. React cannot know that size before the
+       element loads, and the file record can disagree with the stream, so the
+       framing is written onto the element when its metadata lands. */
+    const syncFrameFraming = useCallback((el) => {
+      if (!el || el.classList.contains("stk-active")) return;
+      const vw = el.videoWidth || 0;
+      const vh = el.videoHeight || 0;
+      const box = stageBox();
+      if (!vw || !vh || !box.w || !box.h || box.h <= box.w) {
+        el.style.transform = "";
+        el.style.objectFit = "";
+        return;
+      }
+      const mode = cropModeRef.current;
+      const off = prefs.autoCrop === false || (fullscreen && fullscreenFit !== "auto");
+      const vr = vw / vh;
+      const sr = box.w / box.h;
+      const cover = clamp(Math.max(vr / sr, sr / vr, 1), 1, MAX_ZOOM);
+      const lost = vr > sr ? 1 - sr / vr : 1 - vr / sr;
+      const kind = vr >= 1.5 ? "wide" : lost <= NEAR_RATIO ? "near" : "";
+      const s = off || !kind || mode === "full" ? 1 : mode === "height" ? cover : kind === "wide" ? CROP_SCALE : cover;
+      /* the two shapes the active clip takes: at the cover scale it is object-fit
+         cover with no transform (that IS the fill), anywhere else it is the fit
+         frame scaled — writing both would crop the picture twice */
+      const atCover = s > 1.02 && Math.abs(s - cover) < 0.004;
+      el.style.transform = s > 1.02 && !atCover ? `translate3d(0px, 0px, 0) scale(${s})` : "";
+      el.style.objectFit = atCover ? "cover" : "";
+    }, [stageBox, prefs.autoCrop, fullscreen, fullscreenFit]);
+
+    /* the next clip was prewarmed long before it scrolled in, so its metadata is
+       what the framing is drawn from — and a framing step has to repaint the
+       neighbours that are already sitting off-screen */
+    useEffect(() => {
+      const stage = stageRef.current;
+      if (!stage) return undefined;
+      const sync = () => {
+        const frames = stage.querySelectorAll(".stk-video");
+        for (let i = 0; i < frames.length; i += 1) syncFrameFraming(frames[i]);
+      };
+      sync();
+      const timer = window.setTimeout(sync, 400);
+      return () => window.clearTimeout(timer);
+    }, [syncFrameFraming, cropMode, prefs.cropPercent, fullscreen, fullscreenFit, index]);
+
     cropRefreshRef.current = () => applyCrop(cropModeRef.current, false, false);
     useEffect(() => {
       cropRefreshRef.current();
     }, [fullscreen, fullscreenFit]);
+
+    /* A neighbour was drawn with its crop inline; the moment it becomes active
+       that inline style is gone and applyTransform owns the element, so the very
+       next paint has to carry the same number or the crop blinks for a frame.
+       A layout effect runs before the browser paints, an effect does not. */
+    useLayoutEffect(() => {
+      applyCrop(cropModeRef.current, false, true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [item && item.key]);
 
     /* moving the auto-crop slider re-frames the clip that is already on screen:
        the scale lives in the transform, so nothing else would repaint it */
@@ -5003,11 +5157,11 @@ void main() {
       setTagSugg([]);
       setTagSuggSel(-1);
       /* the Customize defaults open pre-ticked, so a library that tags the same
-         way every time is two taps instead of six */
+         way every time is two taps instead of six. Ethnicity is not one of them
+         any more: it writes a person's field, so it must never be pre-ticked
+         and saved on somebody who did not ask for it. */
       const seed = {};
-      [tagDefaults.ethnicity, tagDefaults.content].forEach((name) => {
-        if (name) seed[String(name)] = true;
-      });
+      if (tagDefaults.content) seed[String(tagDefaults.content)] = true;
       (tagDefaults.body || []).concat(tagDefaults.fetish || []).forEach((name) => {
         if (name) seed[String(name)] = true;
       });
@@ -5206,10 +5360,10 @@ void main() {
     }, [tagFilter, tagOpen]);
 
     const commitTags = useCallback(async () => {
-      /* read the performer here rather than closing over a value declared later
-         in the component: the dependency array is evaluated at render time */
-      const ethPerformer = ((item && item.scene && item.scene.performers) || [])[0] || null;
-      const ethLocked = !!(ethPerformer && String(ethPerformer.ethnicity || "").trim());
+      /* resolved here, not closed over: the derived ethTarget is declared far
+         below this callback, and a dependency array is evaluated now */
+      const targets = item && item.scene ? ethTargets(item.scene) : [];
+      const ethTarget = targets.find((person) => String(person.id) === String(ethTargetId)) || targets[0] || null;
       const picked = Object.keys(tagPicked).filter((name) => tagPicked[name]);
       const kids = Object.keys(tagKids).filter((name) => tagKids[name]);
       /* a name typed but not yet closed with a comma still counts: hitting Done
@@ -5224,27 +5378,37 @@ void main() {
         base.push(String(name).trim());
       });
 
-      /* an ethnicity chip carries its scene pair (Ebony writes Black + Ebony)
-         and, when the performer has no ethnicity yet, is a fact about her too */
+      /* An ethnicity chip is a fact about the person, not the clip: it writes
+         the performer's ethnicity field and never a scene tag. That is the
+         whole point — one field covers every scene she is in, where a tag has
+         to be repeated scene by scene and drifts. */
       const names = [];
       const sceneSeen = {};
-      const performerNames = [];
+      let ethWrite = null;
       base.forEach((name) => {
         const eth = ethnicityRows(lists).find((row) => row.name.toLowerCase() === name.toLowerCase());
-        (eth ? eth.scene : [name]).forEach((tagName) => {
-          const key = tagName.trim().toLowerCase();
-          if (!key || sceneSeen[key]) return;
-          sceneSeen[key] = true;
-          names.push(tagName.trim());
-        });
-        if (eth && ethPerformer && !ethLocked) {
-          eth.performer.forEach((tagName) => {
-            if (performerNames.indexOf(tagName) < 0) performerNames.push(tagName);
-          });
+        if (eth) {
+          /* "both" keeps the old clip-tag copy alongside the field; "performer"
+             writes the person only; "off" never reaches here (the chips are
+             hidden) and a typed word just lands as an ordinary tag */
+          if (ethTarget && ethWritePerformer) ethWrite = eth;
+          if (ethWriteTag) {
+            eth.scene.forEach((tagName) => {
+              const key = tagName.trim().toLowerCase();
+              if (!key || sceneSeen[key]) return;
+              sceneSeen[key] = true;
+              names.push(tagName.trim());
+            });
+          }
+          return;
         }
+        const key = String(name).trim().toLowerCase();
+        if (!key || sceneSeen[key]) return;
+        sceneSeen[key] = true;
+        names.push(String(name).trim());
       });
 
-      if (!item || !item.scene || !names.length) {
+      if (!item || !item.scene || (!names.length && !ethWrite)) {
         setTagOpen(false);
         return;
       }
@@ -5255,22 +5419,42 @@ void main() {
           ids.push(await ensureTagId(names[i], tagIdCache.current));
         }
         const hadScene = new Set((item.scene.tags || []).map((tag) => String(tag.id)));
-        await addSceneTags(item.scene.id, ids);
-        mergeSceneTags(item.scene.id, names.map((name, i) => ({ id: ids[i], name })));
-
-        let performerTagIds = [];
-        if (performerNames.length && ethPerformer && !ethLocked) {
-          for (let i = 0; i < performerNames.length; i += 1) {
-            performerTagIds.push(await ensureTagId(performerNames[i], tagIdCache.current));
+        if (names.length) {
+          await addSceneTags(item.scene.id, ids);
+          mergeSceneTags(item.scene.id, names.map((name, i) => ({ id: ids[i], name })));
+        }
+        /* the field write is the whole point of the row; a failure here must
+           not take the tags down with it, so it reports on its own */
+        if (ethWrite && ethTarget) {
+          try {
+            const saved = await setPerformerEthnicity(ethTarget.id, ethWrite.field);
+            if (saved) {
+              setItems((prev) =>
+                prev.map((entry) =>
+                  entry.scene && String(entry.scene.id) === String(item.scene.id)
+                    ? Object.assign({}, entry, {
+                        scene: Object.assign({}, entry.scene, {
+                          performers: (entry.scene.performers || []).map((person) =>
+                            String(person.id) === String(ethTarget.id)
+                              ? Object.assign({}, person, { ethnicity: saved.ethnicity })
+                              : person
+                          ),
+                        }),
+                      })
+                    : entry
+                )
+              );
+            }
+          } catch (err) {
+            setError(String((err && err.message) || err));
           }
-          await addPerformerTags(ethPerformer.id, performerTagIds);
         }
 
         noteUndo({
           sceneId: item.scene.id,
           sceneTagIds: ids.filter((id) => !hadScene.has(String(id))),
-          performerId: performerTagIds.length ? ethPerformer.id : null,
-          performerTagIds: performerTagIds,
+          performerId: null,
+          performerTagIds: [],
           label: names.length === 1 ? names[0] : names.length + " tags",
         });
         setTagPicked({});
@@ -5285,7 +5469,7 @@ void main() {
       } finally {
         setTagBusy(false);
       }
-    }, [item, tagPicked, tagKids, tagCat, tagQueue, tagFilter, mergeSceneTags, noteUndo]);
+    }, [item, tagPicked, tagKids, tagCat, tagQueue, tagFilter, mergeSceneTags, noteUndo, ethTargetId, ethTargets, ethWritePerformer, ethWriteTag]);
 
     /* ---- markers -------------------------------------------------------
        A Stash SceneMarker is a start point (seconds) plus a primary tag; the
@@ -5389,12 +5573,16 @@ void main() {
     );
 
     const createMarker = useCallback(async () => {
+      const targets = item && item.scene ? ethTargets(item.scene) : [];
+      const ethTarget = targets.find((person) => String(person.id) === String(ethTargetId)) || targets[0] || null;
       const name = markerName.trim();
       if (!name || markerAt == null || !item || !item.scene || markerBusy) return;
       const sceneId = item.scene.id;
-      /* the act is the marker; ethnicity and fetish are tags that ride along */
+      /* the act is the marker, and the extra markers tags are acts too; the
+         ethnicity rides along only in "both" mode, and the field is written
+         separately below */
       const eth = markerEth ? ethnicityRows(lists).find((row) => row.name === markerEth) || null : null;
-      const extras = eth ? eth.scene.slice() : [];
+      const extras = eth && ethWriteTag ? eth.scene.slice() : [];
       Object.keys(markerTags).forEach((tagName) => {
         if (markerTags[tagName]) extras.push(tagName);
       });
@@ -5423,27 +5611,32 @@ void main() {
         );
         const marker = data.sceneMarkerCreate;
         mergeSceneMarker(sceneId, marker);
-        /* An ethnicity belongs to a person, and it is written once: the woman
-           on the scene, if she has none yet. Several women and no value is the
-           one case worth asking about, so the marker lands and a picker follows
-           instead of the app guessing. Nobody to carry it (all male, or no
-           performer at all) and it becomes a scene tag. A failed tag write must
-           never lose the marker that was just made. */
-        if (eth) {
+        /* The ethnicity is a field on the person, never a tag on the marker or
+           the scene. Several women and no explicit choice is the one case worth
+           asking about, so the marker lands and a picker follows. A failed
+           field write must never lose the marker that was just made. */
+        if (eth && ethWritePerformer) {
           try {
-            const ids = [];
-            for (let i = 0; i < eth.performer.length; i += 1) {
-              ids.push(await ensureTagId(eth.performer[i], tagIdCache.current));
-            }
-            const targets = ethTargets(item.scene);
-            const bare = targets.filter((person) => !String(person.ethnicity || "").trim());
-            if (!targets.length) {
-              await addSceneTags(sceneId, ids);
-              mergeSceneTags(sceneId, eth.scene.map((tagName, i) => ({ id: ids[i], name: tagName })));
-            } else if (bare.length === 1) {
-              await addPerformerTags(bare[0].id, ids);
-            } else if (bare.length > 1) {
-              setMarkerEthPick({ performers: bare, tagIds: ids, eth: eth.name });
+            const chosen = ethTarget && targets.some((p) => String(p.id) === String(ethTarget.id)) ? ethTarget : null;
+            if (chosen) {
+              await setPerformerEthnicity(chosen.id, eth.field);
+              setItems((prev) =>
+                prev.map((entry) =>
+                  entry.scene && String(entry.scene.id) === String(sceneId)
+                    ? Object.assign({}, entry, {
+                        scene: Object.assign({}, entry.scene, {
+                          performers: (entry.scene.performers || []).map((person) =>
+                            String(person.id) === String(chosen.id)
+                              ? Object.assign({}, person, { ethnicity: eth.field })
+                              : person
+                          ),
+                        }),
+                      })
+                    : entry
+                )
+              );
+            } else if (targets.length > 1) {
+              setMarkerEthPick({ performers: targets, eth: eth.name });
             }
           } catch (err) { /* the marker is what the tap asked for */ }
         }
@@ -5461,7 +5654,7 @@ void main() {
       } finally {
         setMarkerBusy(false);
       }
-    }, [markerName, markerEth, markerTags, markerAt, item, markerBusy, mergeSceneMarker, mergeSceneTags, ethTargets, lists]);
+    }, [markerName, markerEth, markerTags, markerAt, item, markerBusy, mergeSceneMarker, mergeSceneTags, ethTargets, lists, ethTargetId, ethWritePerformer, ethWriteTag]);
 
     /* a family pill was tapped: float its variants over the pill itself */
     const showPillPop = useCallback((sheet, parent, el, sectionId) => {
@@ -5533,11 +5726,29 @@ void main() {
       setMarkerEthPick(null);
       if (!pick || !person) return;
       try {
-        await addPerformerTags(person.id, pick.tagIds);
+        const eth = ethnicityRows(lists).find((row) => row.name === pick.eth) || null;
+        if (!eth) return;
+        await setPerformerEthnicity(person.id, eth.field);
+        setEthTargetId(person.id);
+        setItems((prev) =>
+          prev.map((entry) =>
+            entry.scene && item && String(entry.scene.id) === String(item.scene.id)
+              ? Object.assign({}, entry, {
+                  scene: Object.assign({}, entry.scene, {
+                    performers: (entry.scene.performers || []).map((one) =>
+                      String(one.id) === String(person.id)
+                        ? Object.assign({}, one, { ethnicity: eth.field })
+                        : one
+                    ),
+                  }),
+                })
+              : entry
+          )
+        );
       } catch (err) {
         setError(String((err && err.message) || err));
       }
-    }, [markerEthPick]);
+    }, [markerEthPick, lists, item]);
 
     const revertMarker = useCallback(async () => {
       const current = markerUndo;
@@ -5683,13 +5894,27 @@ void main() {
     useEffect(() => {
       const scene = item && item.scene;
       if (!scene) return undefined;
+      /* the switch in Settings means "do not use sprite previews": that must also
+         skip the download, which is half a megabyte for a long scene. It used to
+         only hide the picture and fetch the sheet anyway. */
+      if (prefs && prefs.scrubSprites === false) return undefined;
       const vttPath = rel(scene.paths && scene.paths.vtt);
       const spritePath = rel(scene.paths && scene.paths.sprite);
       spriteRef.current = { key: String(scene.id), cues: [], ok: false, src: spritePath || "", sheetW: 0, sheetH: 0 };
       if (spriteTick) setSpriteTick(0);
       let alive = true;
-      /* the sheet's own pixel size, needed to blow one cell up to the stage */
-      if (spritePath) {
+      /* The sheet is the heavy part of a scene: 600 KB for a 25-minute clip, and
+         it is only ever *looked at* when a finger drags the bar. Waiting a beat
+         means swiping past twenty clips costs nothing, while a clip that stays on
+         screen still gets its previews before anyone scrubs. */
+      let sheetTimer = 0;
+      let sheetDone = false;
+      let onScrubTouch = null;
+      function loadSheet() {
+        if (sheetDone || !spritePath) return;
+        sheetDone = true;
+        window.clearTimeout(sheetTimer);
+        sheetTimer = 0;
         const sheet = new Image();
         sheet.onload = () => {
           if (!alive) return;
@@ -5700,6 +5925,19 @@ void main() {
           setSpriteTick((n) => n + 1);
         };
         sheet.src = spritePath;
+      }
+      if (spritePath) {
+        sheetTimer = window.setTimeout(loadSheet, 9000);
+        /* a swipe also begins with a pointerdown, so the stage is the wrong tell:
+           the scrub bar is, because that is the only thing that shows a frame */
+        onScrubTouch = (event) => {
+          const el = event.target && event.target.closest &&
+            event.target.closest(".stk-timeline, .stk-scrub, .stk-contact-cell, .stk-contact");
+          if (!el) return;
+          document.removeEventListener("pointerdown", onScrubTouch, true);
+          loadSheet();
+        };
+        document.addEventListener("pointerdown", onScrubTouch, true);
       }
       if (!vttPath) return undefined;
       const stamp = /(\d{2}):(\d{2}):(\d{2})\.(\d{3})/;
@@ -5734,6 +5972,8 @@ void main() {
         .catch(() => {});
       return () => {
         alive = false;
+        window.clearTimeout(sheetTimer);
+        if (onScrubTouch) document.removeEventListener("pointerdown", onScrubTouch, true);
       };
     }, [sceneIdForSprite]);
 
@@ -5959,6 +6199,9 @@ void main() {
           event.clientX >= p.left - 6 && event.clientX <= p.right + 6 &&
           event.clientY >= p.top - 6 && event.clientY <= p.bottom + 6;
       }
+      /* a new gesture starts with no warmed neighbour */
+      warmedRef.current = null;
+      warmedElRef.current = null;
       gesture.current = {
         mode: "press",
         side,
@@ -6257,6 +6500,11 @@ void main() {
         if (!direction || !wrap || !height) {
           setDragY(0);
           if (wrap) wrap.style.transition = "";
+          /* the swipe never committed: stop the clip we warmed for it */
+          if (warmedElRef.current) {
+            try { warmedElRef.current.pause(); } catch (e) { /* ignore */ }
+            warmedElRef.current = null;
+          }
         } else if (direction < 0 && index === 0) {
           /* nothing above the first clip, so a pull down is a refresh */
           const armed = dragY >= REFRESH_PX;
@@ -6631,17 +6879,46 @@ void main() {
 
     /* ---- derived --------------------------------------------------- */
 
+    /* the people "Set ethnicity for:" can write to, and which one is chosen.
+       A folder-only clip has nobody to write to, so the row is not drawn. */
+    const ethCandidates = item && item.scene ? ethTargets(item.scene) : [];
+    const ethTarget =
+      ethCandidates.find((person) => String(person.id) === String(ethTargetId)) || ethCandidates[0] || null;
+
     /* where the chosen ethnicity will actually land, so the note never claims a
        profile that already has one */
     const markerEthNote = (() => {
       if (markerAt == null || !markerEth || !item || !item.scene) return "";
-      const targets = ethTargets(item.scene);
-      const bare = targets.filter((person) => !String(person.ethnicity || "").trim());
-      if (!targets.length) return "Ethnicity " + markerEth + " → this scene";
-      if (!bare.length) return "Ethnicity " + markerEth + " → the marker only";
-      if (bare.length === 1) return "Ethnicity " + markerEth + " → " + (bare[0].name || "performer");
-      return "Ethnicity " + markerEth + " → pick which of " + bare.length;
+      if (!ethCandidates.length) return "";
+      if (ethTarget) return "Ethnicity " + markerEth + " → " + (ethTarget.name || "performer");
+      return "Ethnicity " + markerEth + " → pick whose";
     })();
+
+    /* "Set ethnicity for: <name> ▾" — one row, above the chips, on both the tag
+       and the marker sheet. The name is the performer the field is written to;
+       the chevron exists only when a second performer could be chosen, and the
+       row is not drawn at all for a clip with nobody on it (a folder-only feed). */
+    const ethWhoRow = ethCandidates.length && ethWritePerformer
+      ? h(
+          "div",
+          { className: "stk-ethwho" },
+          h("span", { className: "stk-ethwho-label" }, "Set ethnicity for:"),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "stk-ethwho-name" + (ethCandidates.length > 1 ? " stk-ethwho-more" : ""),
+              disabled: ethCandidates.length < 2,
+              onClick: () => { if (ethCandidates.length > 1) setEthPickOpen(true); },
+            },
+            h("b", null, ethTarget ? ethTarget.name : "—"),
+            ethCandidates.length > 1 ? h(Icon, { name: "chevron", size: 14 }) : null
+          ),
+          ethTarget && String(ethTarget.ethnicity || "").trim()
+            ? h("span", { className: "stk-ethwho-now" }, String(ethTarget.ethnicity).trim())
+            : null
+        )
+      : null;
 
     const markers = (item && item.scene.scene_markers) || [];
     const scrubbingRatio = duration ? (scrubbing ? scrubTime : time) / duration : 0;
@@ -6836,10 +7113,30 @@ void main() {
        child can never survive its parent, and picking a child implies its
        parent. */
     function tagIsOn(name) {
+      /* an ethnicity chip's "on" state is the performer's own field now, not a
+         scene tag: the field is the only place it is written */
+      const ethRow = ethnicityRows(lists).find(
+        (row) => row.name.toLowerCase() === String(name).trim().toLowerCase()
+      );
+      if (ethRow) {
+        /* a tap is live even before it is saved, so the chip has to show that */
+        if (tagPicked[name]) return true;
+        const have = String((ethTarget && ethTarget.ethnicity) || "").trim().toLowerCase();
+        if (!have) return false;
+        return ethRow.performer.concat([ethRow.field]).some((value) => String(value).toLowerCase() === have);
+      }
       return sceneTagNames.has(name.trim().toLowerCase()) || !!tagPicked[name];
     }
 
     function toggleTagName(name) {
+      const ethRow = ethnicityRows(lists).find(
+        (row) => row.name.toLowerCase() === String(name).trim().toLowerCase()
+      );
+      /* one person has one ethnicity: picking a second chip replaces the first */
+      if (ethRow) {
+        setTagPicked((prev) => (prev[name] ? {} : { [name]: true }));
+        return;
+      }
       if (sceneTagNames.has(name.trim().toLowerCase())) return;
       setTagPicked((prev) => Object.assign({}, prev, { [name]: !prev[name] }));
     }
@@ -6904,8 +7201,8 @@ void main() {
             h(SlowLoadHint, {
               hintKey: (item && item.key) || "",
               phase: ready ? "buffer" : "load",
-              streamUrl: scene ? streamSource(scene).plain : "",
-              fallbackUrl: scene ? streamSource(scene).signed : "",
+              streamUrl: scene ? streamSource(scene, cfg).plain : "",
+              fallbackUrl: scene ? streamSource(scene, cfg).signed : "",
             })
           ),
         vrMode && vrSource === "preview" && vrLayout(scene) &&
@@ -6948,6 +7245,9 @@ void main() {
               const fit = fullscreen && fullscreenFit !== "auto"
                 ? fullscreenFit
                 : useSmartFit ? feedFrameFit(dimensions?.width, dimensions?.height, stageAspect) : "contain";
+              /* A neighbour is framed imperatively from its own metadata (see
+                 syncFrameFraming): React cannot know a clip's decoded size before
+                 it loads, and guessing it from the file record popped. */
               const still = (sfw || (frameHandoff && screenshot)) && h("img", {
                 key: entry.key + ":still",
                 className: "stk-frame" + (frameHandoff ? " stk-handoff-still" : active ? " stk-active" : ""),
@@ -6973,13 +7273,22 @@ void main() {
               const warming = frameHandoff && !active && dragY !== 0 &&
                 at === index + (dragY < 0 ? 1 : -1);
               if (sfw || (frameHandoff && !active && !warming)) return still ? [still] : [];
-              const source = streamSource(entry.scene);
+              const source = streamSource(entry.scene, cfg, transcodeIds.has(String(entry.scene.id)));
               const video = h("video", {
                 key: entry.key,
                 ref: active
                   ? videoRef
                   : (el) => {
-                      if (el) prewarm(el, entry.startAt);
+                      if (!el) return;
+                      prewarm(el, entry.startAt);
+                      syncFrameFraming(el);
+                      /* the framing needs the decoded size, which lands with
+                         metadata: frame it again the moment it does */
+                      if (!el.dataset.stkFramed) {
+                        el.dataset.stkFramed = "1";
+                        el.addEventListener("loadedmetadata", () => syncFrameFraming(el), { once: true });
+                        el.addEventListener("loadeddata", () => syncFrameFraming(el), { once: true });
+                      }
                     },
                 className: "stk-video" + (active ? " stk-active" : ""),
                 src: active && streamFallback ? source.signed : source.plain,
@@ -7000,6 +7309,16 @@ void main() {
                       setFailCount(0);
                     }
                   : undefined,
+                /* any codec the list did not know about: a track that plays but
+                   reports no picture is a file this browser cannot decode, so
+                   re-render it from Stash's transcode instead of sitting on a
+                   black frame */
+                onLoadedMetadata: (event) => {
+                  if (!cfg.transcodeIncompatible) return;
+                  const el = event.currentTarget;
+                  const id = String(entry.scene.id);
+                  if (!el.videoWidth && !transcodeIds.has(id)) markTranscode(id);
+                },
                 onTimeUpdate: active ? onTimeUpdate : undefined,
                 onPlay: active ? () => setPlaying(true) : undefined,
                 onPause: active ? () => setPlaying(false) : undefined,
@@ -7017,6 +7336,12 @@ void main() {
                   ? (event) => {
                       event.currentTarget.classList.remove("stk-frame-ready");
                       setPlaying(false);
+                      /* the browser refused the container outright: the transcode
+                         is the only way left, when it is turned on */
+                      if (cfg.transcodeIncompatible && !transcodeIds.has(String(entry.scene.id))) {
+                        markTranscode(String(entry.scene.id));
+                        return;
+                      }
                       if (!streamFallback) {
                         setStreamFallback(true);
                         return;
@@ -8057,13 +8382,15 @@ void main() {
                 createMarker();
               },
             }),
+            ethWhoRow,
             h(
               "div",
               { className: "stk-tag-scroll" },
               h(TagSections, {
                 /* ethnicity and fetish are marker tags, not alternative names:
                    the act in the field is what the marker is called */
-                sections: markerSecs,
+                sections: ethCandidates.length && ethWritePerformer ? markerSecs : markerSecs.filter((section) => section.id !== "ethnicity"),
+                noHeading: ethWritePerformer ? ["ethnicity"] : [],
                 query: markerTyping ? markerName : "",
                 isOn: (name) => {
                   const low = String(name).trim().toLowerCase();
@@ -8110,6 +8437,50 @@ void main() {
 
         /* the marker exists; this only decides whose profile the ethnicity it
            already carries belongs on */
+        /* the chevron on "Set ethnicity for:" — choose which performer the
+           field belongs to when a scene has more than one woman on it */
+        ethPickOpen &&
+          ethCandidates.length > 1 &&
+          h(
+            TagSheetShell,
+            {
+              title: "Whose ethnicity?",
+              subtitle: ethCandidates.length + " performers on this scene",
+              onClose: () => setEthPickOpen(false),
+            },
+            h("p", { className: "stk-tag-note" }, "The ethnicity is written to the performer, not to the clip."),
+            h(
+              "div",
+              { className: "stk-ethpick" },
+              ethCandidates.map((person) =>
+                h(
+                  "button",
+                  {
+                    key: person.id,
+                    type: "button",
+                    className: "stk-ethpick-row" + (ethTarget && String(ethTarget.id) === String(person.id) ? " stk-picked" : ""),
+                    onClick: () => {
+                      setEthTargetId(person.id);
+                      setEthPickOpen(false);
+                    },
+                  },
+                  h(
+                    "span",
+                    {
+                      className: "stk-ethpick-avatar",
+                      style: person.image_path ? { backgroundImage: `url("${rel(person.image_path)}")` } : undefined,
+                    },
+                    person.image_path ? null : initials(person.name)
+                  ),
+                  h("span", { className: "stk-ethpick-name" }, person.name),
+                  String(person.ethnicity || "").trim()
+                    ? h("span", { className: "stk-ethpick-now" }, String(person.ethnicity).trim())
+                    : null
+                )
+              )
+            )
+          ),
+
         markerEthPick &&
           h(
             TagSheetShell,
@@ -8261,11 +8632,13 @@ void main() {
                     })
                   )
               ),
+            ethWhoRow,
             h(
               "div",
               { className: "stk-tag-scroll" },
               h(TagSections, {
-                sections,
+                sections: ethCandidates.length && ethWritePerformer ? sections : sections.filter((section) => section.id !== "ethnicity"),
+                noHeading: ethWritePerformer ? ["ethnicity"] : [],
                 query: tagFilter,
                 isOn: tagIsOn,
                 isChildOn: (name) => !!tagKids[name] || sceneTagNames.has(String(name).trim().toLowerCase()),
@@ -8335,6 +8708,107 @@ void main() {
   /* Feed is fixed, then the four slots render in order */
   const DEFAULT_NAV_SLOTS = ["discover", "performers", "favorites", "settings"];
 
+  /* ---- running tasks ---------------------------------------------------
+     Stash's job queue is the only honest answer to "is anything happening",
+     and asking costs one small query. The shell watches it while the app is
+     mounted, so any surface can raise a badge from the same answer.
+
+     Which jobs have already been looked at is kept in localStorage: the badge
+     means "something started that you have not seen", not "something is
+     running", so it must survive the 5 s poll and a refresh. A finished job
+     leaves the queue, which is also how its badge goes away for good. */
+  const JOBS_SEEN_KEY = "stashTok.jobsSeen.v1";
+  const JOB_DONE = ["FINISHED", "FAILED", "CANCELLED"];
+
+  function readSeenJobs() {
+    try {
+      const raw = JSON.parse(window.localStorage.getItem(JOBS_SEEN_KEY) || "[]");
+      return Array.isArray(raw) ? raw.map(String) : [];
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function writeSeenJobs(ids) {
+    try {
+      /* only the tail is needed: an id from yesterday can never come back */
+      window.localStorage.setItem(JOBS_SEEN_KEY, JSON.stringify(ids.slice(-80)));
+    } catch (err) {
+      /* private mode: the badge just keeps showing, nothing breaks */
+    }
+  }
+
+  function useJobWatch(pollMs) {
+    const [jobs, setJobs] = useState([]);
+    const [seen, setSeen] = useState(readSeenJobs);
+    const live = useMemo(
+      () => jobs.filter((job) => JOB_DONE.indexOf(String(job.status)) < 0),
+      [jobs]
+    );
+    useEffect(() => {
+      let alive = true;
+      let timer = 0;
+      let lastSig = "";
+      const tick = () => {
+        /* a phone in a pocket does not need a query every five seconds */
+        if (typeof document !== "undefined" && document.hidden) {
+          if (alive) timer = window.setTimeout(tick, 15000);
+          return;
+        }
+        gql("query StashTokWatchJobs { jobQueue { id status description progress error } }")
+          .then((data) => {
+            if (!alive) return;
+            const list = (data && data.jobQueue) || [];
+            /* the shell holds the feed: re-rendering it every five seconds for
+               an unchanged queue is how a video starts hitching. Only a change
+               in what is running (or how far along) is worth a render. */
+            const sig = list.map((job) => job.id + ":" + job.status + ":" + (job.progress || 0)).join("|");
+            if (sig === lastSig) return;
+            lastSig = sig;
+            setJobs(list);
+          })
+          .catch(() => {})
+          .then(() => {
+            if (alive) timer = window.setTimeout(tick, pollMs || 5000);
+          });
+      };
+      tick();
+      return () => {
+        alive = false;
+        window.clearTimeout(timer);
+      };
+    }, [pollMs]);
+
+    const unseen = live.filter((job) => seen.indexOf(String(job.id)) < 0);
+    const markSeen = useCallback(() => {
+      setSeen((cur) => {
+        const next = cur.slice();
+        live.forEach((job) => {
+          const id = String(job.id);
+          if (next.indexOf(id) < 0) next.push(id);
+        });
+        writeSeenJobs(next);
+        return next;
+      });
+    }, [live]);
+
+    return { jobs: live, unseen, markSeen, hasTasks: live.length > 0 };
+  }
+
+  /* one line about a job: the description StashTok wrote reads
+     "StashTok: Ebony, Big Tits — 75 scenes, 33 images" */
+  function jobShortName(job) {
+    if (!job) return "Task";
+    const text = String(job.description || job.status || "Task").replace(/^Running plugin task:\s*/i, "");
+    return text.replace(/^StashTok:\s*/i, "").replace(/\s+—.*$/, "");
+  }
+
+  function jobPercent(job) {
+    const value = job && job.progress != null ? Number(job.progress) : 0;
+    if (!isFinite(value) || value < 0) return 0;
+    return Math.round(Math.min(1, value) * 100);
+  }
+
   /* The bottom bar's own tabs: tapped tens of times a day, so they get the shorter
      fade. Everything else (a profile, a settings section, the clip page) is an
      occasional arrival and gets the full one. */
@@ -8365,7 +8839,7 @@ void main() {
     );
   }
 
-  function NavButton({ active, icon, label, onClick, onLongPress }) {
+  function NavButton({ active, icon, label, onClick, onLongPress, dot }) {
     const timer = useRef(0);
     const fired = useRef(false);
     return h(
@@ -8393,6 +8867,7 @@ void main() {
         },
       },
       h(Icon, { name: icon, size: 21 }),
+      dot ? h("span", { className: "stk-nav-dot", "aria-hidden": "true" }) : null,
       h("span", null, label)
     );
   }
@@ -8455,11 +8930,6 @@ void main() {
      parents with a child drawer. Every section is two rows that scroll
      sideways, and a query filters the whole vocabulary, so nothing is
      unreachable by typing. */
-  /* A section is one horizontally scrolling line, like a TV row. Only the long
-     lists (Positions, Fetish) fold into a second line — a 19-chip single line is
-     a lot of flicks, and two lines still scroll as one strip. Ethnicity and
-     Category are short by design and always stay on one line. */
-  const TAG_ROW_TWO = 16;
 
   /* The family a head pill opens: drawn above the thumb that asked for it, the
      chips arriving one after another with a small bloop, gone in about three
@@ -8547,13 +9017,14 @@ void main() {
             style: { animationDelay: index * 70 + "ms" },
             onClick: () => onPick(name),
           },
+          positionIconNode(name, "stk-tagicon-sm"),
           name
         )
       )
     );
   }
 
-  function TagSections({ sections = [], query, isOn, isChildOn, onToggle, onPop, category, onCategory, onChild }) {
+  function TagSections({ sections = [], query, isOn, isChildOn, onToggle, onPop, category, onCategory, onChild, noHeading = [] }) {
     const kidOn = isChildOn || isOn;
     const q = String(query || "").trim().toLowerCase();
     const matches = (name) => !q || String(name).toLowerCase().includes(q);
@@ -8594,6 +9065,8 @@ void main() {
             if (!on) onPop(name, event.currentTarget, sectionId);
           },
         },
+        /* only an act carries artwork: a body or fetish chip is a word */
+        sectionId === "positions" ? positionIconNode(name) : null,
         name
       );
     };
@@ -8672,7 +9145,8 @@ void main() {
       return h(
         "div",
         { key: section.id, className: "stk-tag-section" },
-        h("h4", null, section.title),
+        /* the "Set ethnicity for: <name>" row is the heading for these chips */
+        noHeading.indexOf(section.id) >= 0 ? null : h("h4", null, section.title),
         h(
           "div",
           {
@@ -9033,34 +9507,96 @@ void main() {
     return DUPE_TAG_IDS;
   }
 
+  /* Make sure the duplicate tag exists and hand back its id. The scan tags
+     everything it finds with this, and the feeds hide it. */
+  async function ensureDupeTag() {
+    const ids = await duplicateTagIds();
+    if (ids.length) return ids[0];
+    const made = await gql(`mutation { tagCreate(input: { name: "_DuplicateMarkForDeletion" }) { id name } }`);
+    DUPE_TAG_IDS = null;
+    return String(made.tagCreate.id);
+  }
+
+  /* Stash groups scenes by perceptual hash. Keep the largest file of each group
+     and tag the rest. The tag ids are unioned with what the scene already has:
+     sceneUpdate's tag_ids replaces the set, so sending only the duplicate id
+     would wipe every other tag on that scene. */
+  async function tagDuplicateScenes(distance, onProgress) {
+    const tagId = String(await ensureDupeTag());
+    const data = await gql(
+      `query StashTokDupeScan($d: Int!) { findDuplicateScenes(distance: $d) { id tags { id } files { size } } }`,
+      { d: distance }
+    );
+    const groups = data.findDuplicateScenes || [];
+    const work = [];
+    groups.forEach((group) => {
+      if (!group || group.length < 2) return;
+      let keep = group[0];
+      group.forEach((scene) => {
+        const size = Number((((scene.files || [])[0] || {}).size)) || 0;
+        const best = Number((((keep.files || [])[0] || {}).size)) || 0;
+        if (size > best) keep = scene;
+      });
+      group.forEach((scene) => {
+        if (String(scene.id) === String(keep.id)) return;
+        const have = new Set((scene.tags || []).map((tag) => String(tag.id)));
+        if (have.has(tagId)) return;
+        have.add(tagId);
+        work.push({ id: String(scene.id), tags: Array.from(have) });
+      });
+    });
+    const total = work.length;
+    let done = 0;
+    const worker = async () => {
+      for (;;) {
+        const job = work.shift();
+        if (!job) return;
+        try {
+          await gql(
+            `mutation StashTokDupeTag($id: ID!, $tags: [ID!]) { sceneUpdate(input: { id: $id, tag_ids: $tags }) { id } }`,
+            { id: job.id, tags: job.tags }
+          );
+        } catch (err) { /* one unreadable scene must not stop the sweep */ }
+        done += 1;
+        if (onProgress && (done % 25 === 0 || done === total)) onProgress(done, total);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    return { tagged: done, groups: groups.length, scanned: groups.reduce((n, g) => n + (g ? g.length : 0), 0) };
+  }
+
   /* ------------------------------------------------------------------ */
   /* library pages                                                      */
   /* ------------------------------------------------------------------ */
 
+  /* One canonical list for every scene surface — performer, folder, tag feed and
+     the feed editor — so the same pick exists everywhere and means the same
+     thing. The keys are Stash's own scene sort keys; `created_at` is the one
+     Stash's UI calls "date added" (when the file entered the library), not
+     `updated_at`, which moves whenever a scene is edited and is why a fresh
+     import could fail to appear under "recently added". */
   const SCENE_SORTS = [
+    ["created_at", "Date added"],
     ["filesize", "File size"],
-    ["updated_at", "Recently added"],
     ["duration", "Duration"],
     ["resolution", "Resolution"],
+    ["rating", "Rating"],
+    ["play_count", "Most played"],
     ["title", "A–Z"],
     ["random", "Random"],
   ];
 
-  /* Label pairs, so a row says which way round it is: tapping the active row
-     flips (Largest First) to (Smallest First) instead of showing a bare arrow. */
-  /* short labels: the direction is the arrow on the active row, not a sentence */
-  const SCENE_SORT_OPTIONS = [
-    { key: "filesize", label: "File size" },
-    { key: "updated_at", label: "Added date" },
-    { key: "duration", label: "Duration" },
-    { key: "resolution", label: "Resolution" },
-    { key: "random", label: "Random" },
-  ];
+  /* the popover rows: same list, same order, nothing invented per surface */
+  const SCENE_SORT_OPTIONS = SCENE_SORTS.map((entry) => ({ key: entry[0], label: entry[1] }));
 
+  /* images get the same vocabulary as scenes, minus duration (there is none):
+     `created_at` is the date added here too */
   const IMAGE_SORT_OPTIONS = [
+    { key: "created_at", label: "Date added" },
     { key: "filesize", label: "File size" },
-    { key: "updated_at", label: "Added date" },
     { key: "resolution", label: "Resolution" },
+    { key: "rating", label: "Rating" },
+    { key: "title", label: "A–Z" },
     { key: "random", label: "Random" },
   ];
 
@@ -9989,7 +10525,7 @@ void main() {
     );
   }
 
-  function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, prefs, favoritesOnly }) {
+  function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, onMenu, prefs, favoritesOnly }) {
     /* one view for both: a performer record, or a bare folder standing in for one */
     const isFolder = !!folder;
     const profileKey = isFolder ? "folder:" + folder : performerId;
@@ -10033,8 +10569,22 @@ void main() {
     const [viewer, setViewer] = useState(null);
     const [photoAction, setPhotoAction] = useState(null);
     const photoTileProps = usePhotoHold(setPhotoAction);
-    const [menuOpen, setMenuOpen] = useState(false);
-    const profileMenuRef = useDialog(menuOpen, () => setMenuOpen(false));
+    /* the page carries no menu of its own: the drawer holds this performer's
+       actions, and the two that need this component's state arrive as events */
+    useEffect(() => {
+      const onAction = (event) => {
+        const what = (event && event.detail) || "";
+        if (what === "dupes") scanDuplicates();
+        else if (what === "attrs") openAttrs();
+      };
+      window.addEventListener("stashtok-profile-action", onAction);
+      return () => {
+        window.removeEventListener("stashtok-profile-action", onAction);
+        profileActions.stashLink = "";
+        profileActions.folder = "";
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
     const [dupes, setDupes] = useState(null);
     /* body & ethnicity attributes: a reviewed, manual sync across every scene
        of this performer. Nothing here runs on its own — a scene tag never
@@ -10090,7 +10640,18 @@ void main() {
             return;
           }
           const progress = mine.progress == null ? 0 : Number(mine.progress);
-          setAttrJob((prev) => (prev ? Object.assign({}, prev, { progress: progress }) : prev));
+          setAttrJob((prev) => {
+            if (!prev) return prev;
+            /* every poll is a sample: that list IS the estimate, so it has to
+               be trimmed or a long job would grow it all afternoon */
+            const samples = (prev.samples || []).concat([{ t: Date.now(), p: progress }]);
+            const kept = samples.length > 400 ? samples.slice(samples.length - 400) : samples;
+            return Object.assign({}, prev, {
+              progress: progress,
+              samples: kept,
+              eta: etaSeconds(kept),
+            });
+          });
           timer = setTimeout(tick, 1200);
         } catch (err) {
           timer = setTimeout(tick, 2500);
@@ -10104,6 +10665,10 @@ void main() {
     }, [attrJobId]);
     /* ids of the duplicate tags, resolved once; empty list = no exclusion */
     const [dupeTags, setDupeTags] = useState([]);
+    /* duplicates are hidden here like everywhere else; the note under the links
+       is the way back in for this performer, without touching the global pref */
+    const [showDupes, setShowDupes] = useState(false);
+    const [dupeHidden, setDupeHidden] = useState(0);
     const [stuck, setStuck] = useState(false);
     const pageRef = useRef(null);
     // v2: older builds stored their own default ("updated_at") per performer, which
@@ -10147,6 +10712,27 @@ void main() {
       } catch (e) {
         /* ignore quota errors */
       }
+    }
+    /* the two-up scene view: a card per clip with who and what under it, for
+       reading a long filmography instead of scanning faces. Remembered like the
+       tile density, because which one you want is a habit, not a per-visit call. */
+    const [pairView, setPairView] = useState(() => {
+      try {
+        return window.localStorage.getItem("stashTok.pairView") === "1";
+      } catch (e) {
+        return false;
+      }
+    });
+    function togglePairView() {
+      setPairView((cur) => {
+        const next = !cur;
+        try {
+          window.localStorage.setItem("stashTok.pairView", next ? "1" : "0");
+        } catch (e) {
+          /* ignore quota errors */
+        }
+        return next;
+      });
     }
     const [folderPick, setFolderPick] = useState(null);
     /* opt-in hover preview (Settings → Performer page); off = tiles never mount a video */
@@ -10254,65 +10840,126 @@ void main() {
       };
     }, []);
 
+    /* how many of this performer's scenes are hidden as duplicates, so the note
+       can say a number instead of "some" */
+    useEffect(() => {
+      let alive = true;
+      if (!dupeTags.length) {
+        setDupeHidden(0);
+        return undefined;
+      }
+      gql(
+        `query StashTokPerfDupeCount($id: ID!, $dupes: [ID!]) {
+          findScenes(scene_filter: { performers: { value: [$id], modifier: INCLUDES },
+                                     tags: { value: $dupes, modifier: INCLUDES } },
+                     filter: { per_page: 1 }) { count }
+        }`,
+        { id: performerId, dupes: dupeTags }
+      )
+        .then((data) => {
+          if (!alive) return;
+          setDupeHidden((data.findScenes && data.findScenes.count) || 0);
+        })
+        .catch(() => undefined);
+      return () => {
+        alive = false;
+      };
+    }, [performerId, dupeTags.join(",")]);
+
     useEffect(() => {
       let alive = true;
       const direction = sortDir;
       if (isFolder) {
-        gql(
-          `query StashTokFolderScenes($p: String!, $sort: String, $dir: SortDirectionEnum) {
-            findScenes(scene_filter: { path: { value: $p, modifier: INCLUDES } },
-                       filter: { per_page: 200, sort: $sort, direction: $dir }) {
-              count
-              scenes { id title date rating100 paths { stream screenshot preview vtt sprite } files { duration size width height } }
-            }
-          }`,
-          { p: folder, sort, dir: direction }
-        )
-          .then((data) => {
+        (async () => {
+          const PAGE = 200;
+          const MAX_PAGES = 200; // 40k scenes: a full-library performer must not truncate
+          const rows = [];
+          let total = 0;
+          for (let page = 1; page <= MAX_PAGES; page += 1) {
+            const data = await gql(
+              `query StashTokFolderScenes($p: String!, $sort: String, $dir: SortDirectionEnum, $page: Int!) {
+                findScenes(scene_filter: { path: { value: $p, modifier: INCLUDES } },
+                           filter: { per_page: 200, page: $page, sort: $sort, direction: $dir }) {
+                  count
+                  scenes { id title date rating100 studio { id name image_path } performers { id name } paths { stream screenshot preview vtt sprite } files { duration size width height } }
+                }
+              }`,
+              { p: folder, sort, dir: direction, page }
+            );
             if (!alive) return;
-            const rows = data.findScenes.scenes || [];
-            const orderedRows = favFirst
-              ? rows.filter((row) => (row.rating100 || 0) > 0).concat(rows.filter((row) => !((row.rating100 || 0) > 0)))
-              : rows;
-            setScenes(orderedRows);
-            setPerformer((cur) => (cur ? Object.assign({}, cur, { scene_count: data.findScenes.count }) : cur));
-          })
-          .catch(() => alive && setScenes([]));
+            total = (data.findScenes && data.findScenes.count) || 0;
+            const batch = (data.findScenes && data.findScenes.scenes) || [];
+            batch.forEach((row) => rows.push(row));
+            if (page === 1) setScenes(rows.slice());
+            if (batch.length < PAGE || rows.length >= total) break;
+          }
+          if (!alive) return;
+          const orderedRows = favFirst
+            ? rows.filter((row) => (row.rating100 || 0) > 0).concat(rows.filter((row) => !((row.rating100 || 0) > 0)))
+            : rows;
+          setScenes(orderedRows);
+          setPerformer((cur) => (cur ? Object.assign({}, cur, { scene_count: total }) : cur));
+        })().catch(() => alive && setScenes([]));
         return () => {
           alive = false;
         };
       }
-      gql(
-        `query StashTokPerformerScenes($id: ID!, $sort: String, $dir: SortDirectionEnum, $dupes: [ID!]) {
-          findScenes(scene_filter: { performers: { value: [$id], modifier: INCLUDES },
-                                     tags: { value: $dupes, modifier: EXCLUDES }${
-                                       favoritesOnly ? ", rating100: { value: 0, modifier: GREATER_THAN }" : ""
-                                     } },
-                     filter: { per_page: 100, sort: $sort, direction: $dir }) {
-            count
-            scenes {
-              id title date rating100
-              paths { stream screenshot preview vtt sprite }
-              files { duration size width height path }
-            }
-          }
-        }`,
-        { id: performerId, sort, dir: direction, dupes: dupeTags }
-      )
-        .then((data) => {
+      /* Page through the whole result set. This used to be a single
+         per_page: 100 request, so a performer with 800 clips silently showed
+         100 of them and "sort by file size" only ever ranked those hundred.
+         The order is server-side and correct — the rest simply never arrived. */
+      (async () => {
+        const PAGE = 200;
+        const MAX_PAGES = 200; // 40k scenes: a full-library performer must not truncate
+        const rows = [];
+        let total = 0;
+        for (let page = 1; page <= MAX_PAGES; page += 1) {
+          const data = await gql(
+            `query StashTokPerformerScenes($id: ID!, $sort: String, $dir: SortDirectionEnum, $dupes: [ID!], $page: Int!) {
+              findScenes(scene_filter: { performers: { value: [$id], modifier: INCLUDES },
+                                         tags: { value: $dupes, modifier: EXCLUDES }${
+                                           favoritesOnly ? ", rating100: { value: 0, modifier: GREATER_THAN }" : ""
+                                         } },
+                         filter: { per_page: ${PAGE}, page: $page, sort: $sort, direction: $dir }) {
+                count
+                scenes {
+                  id title date rating100
+                  studio { id name image_path }
+                  performers { id name }
+                  paths { stream screenshot preview vtt sprite }
+                  files { duration size width height path }
+                }
+              }
+            }`,
+            { id: performerId, sort, dir: direction,
+              dupes: showDupes || (prefs && prefs.hideDuplicates === false) ? [] : dupeTags, page }
+          );
           if (!alive) return;
-          const rows = data.findScenes.scenes || [];
-          // favourites first is a stable partition, so the chosen sort survives inside each half
-          const ordered = favFirst
-            ? rows.filter((row) => (row.rating100 || 0) > 0).concat(rows.filter((row) => !((row.rating100 || 0) > 0)))
-            : rows;
-          setScenes(ordered);
-        })
-        .catch(() => alive && setScenes([]));
+          total = (data.findScenes && data.findScenes.count) || 0;
+          const batch = (data.findScenes && data.findScenes.scenes) || [];
+          batch.forEach((row) => rows.push(row));
+          /* paint the first page the moment it lands: fetching a 7.5k-clip
+             performer to the end before rendering anything left the grid blank
+             for ~10 s. The rest keeps filling in behind it. */
+          if (page === 1) {
+            const ordered = favFirst
+              ? rows.filter((row) => (row.rating100 || 0) > 0).concat(rows.filter((row) => !((row.rating100 || 0) > 0)))
+              : rows;
+            setScenes(ordered.slice());
+          }
+          if (batch.length < PAGE || rows.length >= total) break;
+        }
+        if (!alive) return;
+        // favourites first is a stable partition, so the chosen sort survives inside each half
+        const ordered = favFirst
+          ? rows.filter((row) => (row.rating100 || 0) > 0).concat(rows.filter((row) => !((row.rating100 || 0) > 0)))
+          : rows;
+        setScenes(ordered);
+      })().catch(() => alive && setScenes([]));
       return () => {
         alive = false;
       };
-    }, [performerId, sort, sortDir, favFirst, folder, isFolder, dupeTags, favoritesOnly]);
+    }, [performerId, sort, sortDir, favFirst, folder, isFolder, dupeTags, favoritesOnly, showDupes]);
 
     /* Images page in 100 at a time. A performer here has 900+ and the grid used to
        stop dead at the first 60 with nothing on screen saying so -- which reads as
@@ -10739,7 +11386,6 @@ void main() {
 
     function openAttrs() {
       if (isFolder || !performerId) return;
-      setMenuOpen(false);
       setAttrOpen(true);
       setAttrDone("");
       setAttrError("");
@@ -10780,7 +11426,7 @@ void main() {
         mode: payload.mode,
         performerId: payload.performerId,
         entries: JSON.stringify(payload.entries),
-        chunk: "100",
+        chunk: "5",
       };
       const data = await gql(
         `mutation StashTokRunTask($p: ID!, $t: String!, $a: Map, $d: String) {
@@ -10789,7 +11435,7 @@ void main() {
         { p: "stashTok", t: "TagSync", a: args, d: description }
       );
       const id = (data && data.runPluginTask) || "";
-      setAttrJob({ id: String(id), progress: 0, label: payload.label, description });
+      setAttrJob({ id: String(id), progress: 0, label: payload.label, description, startedAt: Date.now(), samples: [{ t: Date.now(), p: 0 }], eta: null });
       return id;
     }
 
@@ -10927,7 +11573,7 @@ void main() {
         h(
           TagSheetShell,
           {
-            title: "Body tags",
+            title: "Performer Tags",
             note: h(
               React.Fragment,
               null,
@@ -10953,7 +11599,10 @@ void main() {
                 },
                 attrBusy
                   ? attrJob
-                    ? "Working\u2026 " + Math.round((attrJob.progress || 0) * 100) + "%"
+                    ? "Working\u2026 " +
+                      Math.round((attrJob.progress || 0) * 100) +
+                      "% \u00b7 " +
+                      (jobEtaLabel(attrJob) || formatEta(jobElapsedSeconds(attrJob)) + " elapsed")
                     : "Starting\u2026"
                   : picks.length
                   ? "Apply to " + targetLabel
@@ -10996,7 +11645,11 @@ void main() {
                 { className: "stk-attr-progress" },
                 h(
                   "div",
-                  { className: "stk-attr-bar" },
+                  {
+                    className:
+                      "stk-attr-bar" +
+                      (jobElapsedSeconds(attrJob) >= 3 && !(attrJob.progress > 0) ? " stk-attr-wait" : ""),
+                  },
                   h("span", { style: { width: Math.round((attrJob.progress || 0) * 100) + "%" } })
                 ),
                 h(
@@ -11005,7 +11658,10 @@ void main() {
                   h(
                     "span",
                     null,
-                    Math.round((attrJob.progress || 0) * 100) + "% \u2014 running on the server, safe to close this page"
+                    Math.round((attrJob.progress || 0) * 100) +
+                      "% · " +
+                      (jobEtaLabel(attrJob) || formatEta(jobElapsedSeconds(attrJob)) + " elapsed") +
+                      " — safe to close this page"
                   ),
                   h("button", { type: "button", className: "stk-btn stk-btn-danger", onClick: stopAttrJob }, "Stop")
                 )
@@ -11032,54 +11688,10 @@ void main() {
         : scenes;
     }
 
-    /* the ⋯ menu, as a popup anchored under its own button: the same gesture as the
-       sort carets, not a sheet that takes the whole screen */
-    function menuPopup() {
-      const row = (key, icon, label, detail, onClick, extra) =>
-        h(
-          "button",
-          Object.assign(
-            {
-              key,
-              className: "stk-pop-item stk-pop-row",
-              onClick: (event) => {
-                event.stopPropagation();
-                setMenuOpen(false);
-                onClick();
-              },
-            },
-            extra || {}
-          ),
-          h(Icon, { name: icon, size: 17 }),
-          h("span", null, label),
-          detail ? h("small", null, detail) : null
-        );
-      return h(
-        Portal,
-        null,
-        h("div", { className: "stk-profile-menu-backdrop", onClick: () => setMenuOpen(false) }),
-        h(
-          "div",
-          { className: "stk-pop stk-menu-pop", ref: profileMenuRef, role: "dialog", "aria-modal": "true",
-            "aria-label": "Profile actions", onClick: (event) => event.stopPropagation() },
-          stashLink &&
-            row("stash", "external", "View on Stash", null, () => window.open(stashLink, "_blank", "noopener")),
-          !isFolder &&
-            row("dupes", "dupe", "Detect duplicates", null, () => {
-              scanDuplicates();
-            }),
-          !isFolder &&
-            row("attrs", "tag", "Body tags", "Sync across every scene", () => {
-              openAttrs();
-            }),
-          handleText &&
-            !isFolder &&
-            row("folder", "folder", "Open folder", null, () => goTo("folder/" + encodeURIComponent(handleText))),
-          row("copy", "link", "Copy link", null, () => copyText(window.location.href)),
-          row("reload", "rotate", "Reload from Stash", null, () => window.location.reload())
-        )
-      );
-    }
+    /* what the drawer offers while this page is open (see profileActions) */
+    profileActions.stashLink = stashLink || "";
+    profileActions.folder = !isFolder && handleText ? String(handleText) : "";
+    profileActions.folderProfile = !!isFolder;
 
     function openScene(scene) {
       lastOpenedSceneId = String(scene.id);
@@ -11205,6 +11817,21 @@ void main() {
                 )
               )
             : null,
+          /* the way back in for this performer: duplicates stay hidden globally,
+             but the page says so and offers to show them */
+          dupeHidden > 0 && !showDupes && !(prefs && prefs.hideDuplicates === false)
+            ? h(
+                "button",
+                {
+                  type: "button",
+                  className: "stk-xdupes",
+                  onClick: () => setShowDupes(true),
+                  title: "Show this performer's duplicate scenes",
+                },
+                h(Icon, { name: "flag", size: 13 }),
+                ` Performer has ${dupeHidden} duplicate scene${dupeHidden === 1 ? "" : "s"} hidden. Tap to unhide`
+              )
+            : null,
           /* folders are identified by their path; a performer is not. One clip filed
              under another site's folder was enough to label a person /SiteRip/NetVideoGirls,
              which is a statement about a download, not about them. */
@@ -11242,21 +11869,18 @@ void main() {
             },
             h(Icon, { name: "heart", size: 19, filled: !!performer.favorite })
           ),
+          /* one menu in the app: this opens the drawer, which carries the
+             performer's own actions under a "This performer" heading */
           h(
-            "div",
-            { className: "stk-xmenu stk-xmenu-inline" + (menuOpen ? " stk-xmenu-open" : "") },
-            h(
-              "button",
-              {
-                className: "stk-xmore",
-                onClick: () => setMenuOpen(!menuOpen),
-                "aria-label": "Profile actions",
-                "aria-haspopup": "dialog",
-                "aria-expanded": menuOpen ? "true" : "false",
-              },
-              h(Icon, { name: "more", size: 22 })
-            ),
-            menuOpen && menuPopup()
+            "button",
+            {
+              type: "button",
+              className: "stk-xmore",
+              onClick: () => onMenu && onMenu(),
+              "aria-label": "Menu",
+              "aria-haspopup": "menu",
+            },
+            h(Icon, { name: "menu", size: 20 })
           )
         )
       ),
@@ -11403,8 +12027,8 @@ void main() {
             h(Icon, { name: "chapter", size: 21 }),
             h("span", { className: "stk-tab-label" }, "Markers")
           ),
-          /* tile size: the only control left in this bar. Off = 200 px tiles,
-             on = the smaller packed grid. Icon only, on the far right. */
+          /* the dense-grid toggle stays in the build but is hidden: the gallery
+             button above now opens the two-up view instead. */
           h(
             "button",
             {
@@ -11413,9 +12037,24 @@ void main() {
               title: density === 5 ? "Larger tiles" : "Smaller tiles",
               "aria-label": density === 5 ? "Larger tiles" : "Smaller tiles",
               "aria-pressed": density === 5 ? "true" : "false",
+              style: { display: "none" },
               onClick: () => pickDensity(density === 5 ? 3 : 5),
             },
             h(Icon, { name: "gallery", size: 19 })
+          ),
+          /* two scenes per row, each with its performer and title underneath */
+          h(
+            "button",
+            {
+              type: "button",
+              className: "stk-density stk-pairbtn" + (pairView ? " stk-density-on" : ""),
+              title: pairView ? "Back to the tile grid" : "Two per row, with names",
+              "aria-label": pairView ? "Tile grid" : "Two per row",
+              "aria-pressed": pairView ? "true" : "false",
+              style: tab === "scenes" && media === "videos" ? null : { display: "none" },
+              onClick: togglePairView,
+            },
+            h(Icon, { name: pairView ? "gallery" : "cards", size: 19 })
           )
         )
       ),
@@ -11451,6 +12090,61 @@ void main() {
               ? scenes.filter((scene) => (prettyPath(((scene.files && scene.files[0]) || {}).path) || "(root)") === folderPick)
               : scenes;
             const ratios = list.map((scene) => tileRatio((scene.files && scene.files[0]) || {}));
+            if (pairView) {
+              /* two per row: the cover carries the studio mark in its top corner,
+                 the caption carries who and then what. Same click path as a tile,
+                 so the feed opens this visible order and back lands here. */
+              return h(
+                "div",
+                { className: "stk-pairs" },
+                list.map((scene, pairIndex) => {
+                  const studio = scene.studio || null;
+                  const file = (scene.files && scene.files[0]) || {};
+                  const who =
+                    (performer && performer.name) ||
+                    (scene.performers || []).map((person) => person.name).filter(Boolean).join(", ") ||
+                    (studio && studio.name) ||
+                    "";
+                  const filename = String(file.path || "").split("/").pop().replace(/\.[a-z0-9]{2,5}$/i, "");
+                  const title = scene.title || filename || "Scene " + scene.id;
+                  return h(
+                    "button",
+                    {
+                      key: scene.id,
+                      className: "stk-pair",
+                      "data-scene": scene.id,
+                      "data-idx": pairIndex,
+                      onClick: () => {
+                        setSel(pairIndex);
+                        openScene(scene);
+                      },
+                    },
+                    h(
+                      "span",
+                      { className: "stk-pair-shot" },
+                      h(Thumb, { src: rel(scene.paths && scene.paths.screenshot), width: 420 }),
+                      studio && studio.image_path
+                        ? h("img", {
+                            className: "stk-pair-logo",
+                            src: rel(studio.image_path),
+                            alt: studio.name || "",
+                            title: studio.name || "",
+                            loading: "lazy",
+                            decoding: "async",
+                          })
+                        : null,
+                      h("span", { className: "stk-pair-dur" }, fmtTime(file.duration || 0))
+                    ),
+                    h(
+                      "span",
+                      { className: "stk-pair-meta" },
+                      who ? h("span", { className: "stk-pair-who" }, who) : null,
+                      h("span", { className: "stk-pair-title" }, title)
+                    )
+                  );
+                })
+              );
+            }
             const tiles = list.map((scene, tileIndex) => {
               return h(
                 "button",
@@ -11658,7 +12352,7 @@ void main() {
   /* One page for both faces of creativity:
      /performers — the searchable, sortable grid of creators (a profile at
      /performers/<name>);  /discover — the dashboard of picks and shelves. */
-  function PerformersPage({ onPick, onBack, onOpenTag, initialPerformer, prefs, onProfileOpen, view, onSeeAll, favoritesOnly }) {
+  function PerformersPage({ onPick, onBack, onOpenTag, initialPerformer, prefs, onProfileOpen, view, onSeeAll, favoritesOnly, onMenu }) {
     const isDiscover = view === "discover";
     /* the floating settings button sits on top of the profile's own buttons */
     const [rows, setRows] = useState(null);
@@ -11836,6 +12530,7 @@ void main() {
           },
           onPlay: (payload) => onPick(selected, payload),
           onOpenTag,
+          onMenu,
           prefs,
           favoritesOnly: !!favoritesOnly,
         })
@@ -12062,11 +12757,6 @@ void main() {
 
   /* ---- folders ----------------------------------------------------- */
 
-  const FOLDER_LIST_SORTS = [
-    ["az", "A–Z"],
-    ["za", "Z–A"],
-    ["modified", "Last modified"],
-  ];
 
   /* ---- folders: libraries first, then a real tree ------------------- */
 
@@ -12348,8 +13038,20 @@ void main() {
     return (asked || "http://" + window.location.hostname + ":19000").replace(/\/$/, "");
   }
 
-  function SearchPage({ onPickScene, onPickPerformer, onPickFolder, onBack }) {
-    const [query, setQuery] = useState("");
+  function SearchPage({ initialQuery, routeSeq, onPickScene, onPickPerformer, onPickFolder, onBack }) {
+    const [query, setQuery] = useState(() => initialQuery || "");
+    /* the term stays in the URL: every keystroke replaces the current history
+       entry, so Back leaves the search page instead of walking the typing */
+    useEffect(() => {
+      const term = query.trim();
+      goTo(term ? "search?q=" + encodeURIComponent(term) : "search", true);
+    }, [query]);
+    /* a route (cold load, or Back from a result) overwrites what was typed */
+    useEffect(() => {
+      if (!routeSeq) return;
+      setQuery(initialQuery || "");
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [routeSeq]);
     const [results, setResults] = useState({ folders: [], performers: [], markers: [], scenes: [], busy: false, term: "" });
 
     useEffect(() => {
@@ -13010,13 +13712,6 @@ void main() {
      of favourite scenes by recent / largest / most viewed. Every row is its own feed --
      the row header, the "View all" card and a tap on a tile all open one, built from
      the same Stash query the row was drawn from, so a swipe keeps walking that row. */
-  const FAVORITE_SORTS = [
-    ["recent", "Recent", "updated_at", "DESC"],
-    ["oldest", "Oldest", "updated_at", "ASC"],
-    ["title", "A–Z", "title", "ASC"],
-    ["filesize", "Size", "filesize", "DESC"],
-    ["duration", "Duration", "duration", "DESC"],
-  ];
 
   const FAVORITE_ROWS = [
     { key: "recent", title: "Recently favorited", sort: "updated_at", direction: "DESC" },
@@ -13343,12 +14038,25 @@ void main() {
    * titles only — 13k of them is ~300 KB and a third of a second — folds them
    * into name + count, and draws pills. Tapping a pill plays that name's
    * collection; nothing per-marker is listed. */
-  const MARKER_PILL_PAGE = 40;
 
   function MarkersPage({ onBack, onPlayTag, onPlayName }) {
     const [names, setNames] = useState(null);
+    /* the same lists the marker sheet draws, so a name lands in the same family
+       here as it does there */
+    const [lists, setLists] = useState(() => tagLists(null));
     const [query, setQuery] = useState("");
-    const [limit, setLimit] = useState(MARKER_PILL_PAGE);
+
+    useEffect(() => {
+      let alive = true;
+      readServerSettings()
+        .then((settings) => {
+          if (alive && settings) setLists(tagLists(settings.customize));
+        })
+        .catch(() => undefined);
+      return () => {
+        alive = false;
+      };
+    }, []);
 
     useEffect(() => {
       let alive = true;
@@ -13383,9 +14091,55 @@ void main() {
     }, []);
 
     const needle = query.trim().toLowerCase();
-    const shown = names
-      ? names.list.filter((row) => !needle || row.name.toLowerCase().includes(needle))
-      : [];
+    const shown = useMemo(
+      () => (names ? names.list.filter((row) => !needle || row.name.toLowerCase().includes(needle)) : []),
+      [names, needle]
+    );
+
+    /* Grouped, not one flat popularity list: 200 chips in count order say nothing
+       about what an act is. The families are the sheet's own — Ethnicity, Body,
+       Positions & Acts, Fetish Tags — and whatever a list does not name (a
+       hand-typed marker) still has to be reachable, so it gets the last group. */
+    const groups = useMemo(() => {
+      if (!shown.length) return [];
+      const sections = tagSections(lists).filter(
+        (section) => ["ethnicity", "body", "positions", "fetish"].indexOf(section.id) >= 0
+      );
+      const ownerOf = (name) => {
+        const low = String(name).trim().toLowerCase();
+        for (let i = 0; i < sections.length; i += 1) {
+          const hit = (sections[i].tags || []).some((tag) => String(tag).trim().toLowerCase() === low);
+          if (hit) return sections[i].id;
+        }
+        return "other";
+      };
+      const buckets = {};
+      shown.forEach((row) => {
+        const id = ownerOf(row.name);
+        if (!buckets[id]) buckets[id] = [];
+        buckets[id].push(row);
+      });
+      const out = sections
+        .map((section) => ({ id: section.id, title: section.title, rows: buckets[section.id] || [] }))
+        .filter((group) => group.rows.length);
+      if ((buckets.other || []).length) {
+        out.push({ id: "other", title: "Everything else", rows: buckets.other });
+      }
+      return out;
+    }, [shown, lists]);
+
+    const pill = (row) =>
+      h(
+        "button",
+        {
+          key: row.key,
+          className: "stk-chip",
+          title: "Play every marker named " + row.name,
+          onClick: () => onPlayName && onPlayName(row.name),
+        },
+        row.name,
+        h("b", { className: "stk-chip-n" }, String(row.n))
+      );
 
     return h(
       "div",
@@ -13399,10 +14153,7 @@ void main() {
         className: "stk-tag-search",
         placeholder: "Search marker names",
         value: query,
-        onChange: (event) => {
-          setQuery(event.currentTarget.value);
-          setLimit(MARKER_PILL_PAGE);
-        },
+        onChange: (event) => setQuery(event.currentTarget.value),
       }),
       names
         ? h(
@@ -13414,38 +14165,27 @@ void main() {
         : null,
       h(
         "div",
-        { className: "stk-chips stk-marker-pills" },
+        { className: "stk-chips stk-marker-pills stk-marker-all" },
         h(
           "button",
           { className: "stk-chip stk-chip-primary", onClick: () => onPlayTag && onPlayTag(null) },
           "Play all markers"
-        ),
-        shown.slice(0, limit).map((row) =>
+        )
+      ),
+      /* rows wrap instead of scrolling sideways: a page is read top to bottom,
+         and a carousel hid half the names behind a swipe */
+      groups.map((group) =>
+        h(
+          "section",
+          { key: group.id, className: "stk-marker-group" },
           h(
-            "button",
-            {
-              key: row.key,
-              className: "stk-chip",
-              title: "Play every marker named " + row.name,
-              onClick: () => onPlayName && onPlayName(row.name),
-            },
-            row.name,
-            h("b", { className: "stk-chip-n" }, String(row.n))
-          )
-        ),
-        shown.length > limit
-          ? h(
-              "button",
-              { className: "stk-chip stk-chip-more", onClick: () => setLimit((cur) => cur + MARKER_PILL_PAGE) },
-              "+ " + Math.min(MARKER_PILL_PAGE, shown.length - limit) + " more"
-            )
-          : shown.length > MARKER_PILL_PAGE
-          ? h(
-              "button",
-              { className: "stk-chip stk-chip-more", onClick: () => setLimit(MARKER_PILL_PAGE) },
-              "Show less"
-            )
-          : null
+            "h4",
+            { className: "stk-marker-group-head" },
+            group.title,
+            h("span", { className: "stk-chip-n" }, String(group.rows.length))
+          ),
+          h("div", { className: "stk-chips stk-marker-pills" }, group.rows.map(pill))
+        )
       ),
       !names
         ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
@@ -13712,15 +14452,14 @@ function TagsPage({ onPick, onMarkers, onBack }) {
   /* ------------------------------------------------------------------ */
 
   /* [value, direction, label] — the same sort vocabulary the Favorites rows use */
-  const FEED_SORT_UI = [
-    ["random", "DESC", "Shuffle"],
-    ["created_at", "DESC", "Newest"],
-    ["rating", "DESC", "Top rated"],
-    ["play_count", "DESC", "Most viewed"],
-    ["filesize", "DESC", "Size"],
-    ["duration", "DESC", "Longest"],
-    ["title", "ASC", "A–Z"],
-  ];
+  /* The feed's own labels for the same keys. Built from SCENE_SORTS so the two
+     surfaces cannot drift apart again — only the wording differs ("Shuffle" for
+     random), never the set of things you can sort by. */
+  const FEED_SORT_LABELS = { random: "Shuffle", created_at: "Date added", filesize: "Size" };
+  const FEED_SORT_UI = SCENE_SORTS.map(([key, label]) => {
+    const dir = key === "title" ? "ASC" : "DESC";
+    return [key, dir, FEED_SORT_LABELS[key] || label];
+  });
 
   const FEED_TYPES = [
     { type: "foryou", label: "For You", hint: "Random scenes from the whole library" },
@@ -13933,7 +14672,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
   function FeedBuilder({ spec, feeds, onSave, onDelete, onClose, onUse }) {
     const dialogRef = useDialog(true, onClose);
     const [draft, setDraft] = useState(
-      spec || { name: "New feed", type: "foryou", tags: [], tagMode: "OR" }
+      spec || { name: "New feed", type: "foryou", tags: [], tagMode: "OR", minDuration: 0 }
     );
     const [savedFilters, setSavedFilters] = useState([]);
 
@@ -14005,6 +14744,50 @@ function TagsPage({ onPick, onMarkers, onBack }) {
             )
           )
         ),
+
+        h("h4", null, "Length"),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: "8px" } },
+          [[0, "All"], [300, "5 min+"], [600, "10 min+"], [1200, "20 min+"], [1800, "30 min+"]].map(([value, label]) =>
+            h(
+              "button",
+              {
+                key: value,
+                className: "stk-tagpill",
+                style:
+                  Number(draft.minDuration || 0) === value
+                    ? { background: "#ff2d55", borderColor: "#ff2d55" }
+                    : undefined,
+                onClick: () => setDraft(Object.assign({}, draft, { minDuration: value })),
+              },
+              label
+            )
+          )
+        ),
+
+        h("h4", null, "Resolution"),
+        h(
+          "div",
+          { style: { display: "flex", flexWrap: "wrap", gap: "8px" } },
+          [["", "All"], ["HD", "HD (720p+)"], ["4K", "4K (3K+)"]].map(([value, label]) =>
+            h(
+              "button",
+              {
+                key: value || "any",
+                className: "stk-tagpill",
+                style:
+                  (draft.minResolution || "") === value
+                    ? { background: "#ff2d55", borderColor: "#ff2d55" }
+                    : undefined,
+                title: value === "4K" ? "3K and up — a 4K-only cut would drop every 3K rip" : undefined,
+                onClick: () => setDraft(Object.assign({}, draft, { minResolution: value || undefined })),
+              },
+              label
+            )
+          )
+        ),
+        h("p", { className: "stk-hint" }, "4K starts at 3K-class files, so near-4K rips are not dropped."),
 
         h("h4", null, "Sort"),
         h(
@@ -14397,6 +15180,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     { id: "markers", label: "Detect markers", hint: "Marker images and screenshots", icon: "flag" },
     { id: "identify", label: "Identify", hint: "Match scenes against stash-box", icon: "tag" },
     { id: "clean", label: "Clean", hint: "Drop entries whose files are gone", icon: "x" },
+    { id: "dupes", label: "Find duplicates", hint: "Tag all but the largest of each group", icon: "dupe" },
   ];
 
   const OPS_MUTATIONS = {
@@ -14410,7 +15194,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     clean: "mutation { metadataClean }",
   };
 
-  function OperationsPanel() {
+  function OperationsPanel({ tasksBadge = false, onSeenTasks = () => {} }) {
     const [jobs, setJobs] = useState(null);
     const [boxes, setBoxes] = useState([]);
     const [note, setNote] = useState("");
@@ -14419,6 +15203,32 @@ function TagsPage({ onPick, onMarkers, onBack }) {
        found again, including the ones started on another device or long after
        the panel that started them was closed */
     const [undos, setUndos] = useState([]);
+    const tasksRef = useRef(null);
+    const seenRef = useRef(onSeenTasks);
+    seenRef.current = onSeenTasks;
+
+    /* The badge clears when the tasks list is actually on screen, not when this
+       page opens: the list sits under six action tiles, so a phone lands with
+       it below the fold and "viewed" would be a lie. */
+    useEffect(() => {
+      if (!tasksBadge) return undefined;
+      const el = tasksRef.current;
+      if (!el || typeof IntersectionObserver === "undefined") {
+        seenRef.current();
+        return undefined;
+      }
+      const io = new IntersectionObserver(
+        (rows) => {
+          if (rows.some((row) => row.isIntersecting)) {
+            seenRef.current();
+            io.disconnect();
+          }
+        },
+        { threshold: 0.3 }
+      );
+      io.observe(el);
+      return () => io.disconnect();
+    }, [tasksBadge]);
 
     const load = useCallback(() => {
       gql(`query StashTokJobs { jobQueue { id status description progress startTime endTime error } }`)
@@ -14499,6 +15309,24 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     }
 
     function run(id) {
+      /* duplicate detection is a scan plus a sweep of tag writes, not one of
+         Stash's own metadata mutations, so it runs here rather than in
+         OPS_MUTATIONS */
+      if (id === "dupes") {
+        setBusy(id);
+        setNote("Comparing perceptual hashes…");
+        tagDuplicateScenes(4, (done, total) => setNote(`Tagged ${done} of ${total} duplicate scenes…`))
+          .then((res) =>
+            setNote(
+              res.tagged
+                ? `${res.tagged} duplicate scenes tagged across ${res.groups} groups. They are hidden from every feed.`
+                : "No new duplicates — every group is already tagged."
+            )
+          )
+          .catch((err) => setNote(String((err && err.message) || err)))
+          .finally(() => setBusy(""));
+        return;
+      }
       setBusy(id);
       setNote("");
       gql(OPS_MUTATIONS[id])
@@ -14539,7 +15367,12 @@ function TagsPage({ onPick, onMarkers, onBack }) {
 
       note ? h("p", { className: "stk-ops-note" }, note) : null,
 
-      h("h4", { style: { marginTop: "18px" } }, "Tasks"),
+      h(
+        "h4",
+        { ref: tasksRef, className: "stk-ops-head" + (tasksBadge ? " stk-has-dot" : ""), style: { marginTop: "18px" } },
+        "Tasks",
+        tasksBadge ? h("span", { className: "stk-ops-dot", "aria-label": "New activity" }) : null
+      ),
       !jobs || jobs.length === 0
         ? h("p", { className: "stk-sub" }, jobs ? "Nothing running." : "Loading…")
         : h(
@@ -14947,12 +15780,16 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     return next;
   };
 
-  function SettingsRow({ icon, title, onClick }) {
+  function SettingsRow({ icon, title, onClick, dot }) {
     return h(
       "button",
       { type: "button", className: "stk-set-row", onClick },
       h("span", { className: "stk-set-icon" }, h(Icon, { name: icon || "info", size: 19 })),
       h("span", { className: "stk-set-copy" }, h("span", null, title)),
+      /* something is running that this row leads to and the user has not looked
+         at yet. Beside the chevron, not inside .stk-set-copy: that column lays
+         its children out vertically and the dot landed under the title */
+      dot ? h("span", { className: "stk-set-dot", "aria-label": "New activity" }) : null,
       h("span", { className: "stk-set-chev" }, h(Icon, { name: "chevron", size: 15 }))
     );
   }
@@ -15447,7 +16284,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     onDeleteFeed = () => {}, onDraftFeed = () => {}, onBack = () => {},
     feedDraft = null, section = "", onSection = () => {},
     pin, onSetPin = () => {}, onClearPin = () => {}, sfw, onToggleSfw = () => {},
-    prefs = {}, setPref = () => {}, onSetCustomize = () => {}, onOpenHistory, onOpenOps = () => {}, onRunSetup = () => {} }) {
+    prefs = {}, setPref = () => {}, onSetCustomize = () => {}, onOpenHistory, onOpenOps = () => {}, onRunSetup = () => {}, opsBadge = false }) {
     /* the one settings block stored on the server: mirrored here so a tap shows
        immediately, and re-synced whenever the config comes back */
     const [customDraft, setCustomDraft] = useState(() => (cfg && cfg.customize) || {});
@@ -15806,6 +16643,23 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                 }, label);
               })
             )),
+          h(PrefRow, {
+            title: "Ethnicity writes to",
+            hint: "An ethnicity chip can set the performer's own field and tag the clip as well, or only the performer. The field is what a feed filters on; the scene tag is a copy of it, kept for browsing in Stash itself.",
+            stack: true,
+          },
+            h("div", { className: "stk-chip-pick" },
+              [["both", "Performer + tag"], ["performer", "Performer only"], ["off", "Off"]].map(([value, label]) => {
+                const on = (custom.ethWrite || "both") === value;
+                return h("button", {
+                  key: value,
+                  type: "button",
+                  className: "stk-tagpick" + (on ? " stk-on" : ""),
+                  "aria-pressed": on,
+                  onClick: () => setCustom({ ethWrite: value }),
+                }, label);
+              })
+            )),
           h("section", { className: "stk-set-block" },
             h("h4", { className: "stk-set-block-head" }, "New tag session"),
             h("p", { className: "stk-set-block-sub" }, "Pre-ticked on the tag sheet. Untick anything that does not fit the clip."),
@@ -15847,9 +16701,11 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           h(PrefRow, { title: "Default sort", hint: "Used the first time you open a performer", stack: true },
             h(PrefPills, {
               value: prefs.performerSort,
-              options: [["filesize", "Size"], ["updated_at", "Recent"], ["duration", "Length"], ["resolution", "Res"], ["title", "A–Z"], ["random", "Random"]],
+              options: [["created_at", "Date added"], ["filesize", "Size"], ["duration", "Length"], ["resolution", "Res"], ["rating", "Rating"], ["play_count", "Plays"], ["title", "A–Z"], ["random", "Random"]],
               onChange: (value) => setPref("performerSort", value),
             })),
+          h(PrefRow, { title: "Hide duplicate scenes", hint: "Scenes tagged as duplicates stay out of every feed and page. Ops → Find duplicates tags them; a performer page always offers to show its own." },
+            h(PrefToggle, { label: "Hide duplicates", on: prefs.hideDuplicates !== false, onChange: (value) => setPref("hideDuplicates", value) })),
           h(PrefRow, { title: "Folders on top", hint: "Group a performer's clips by folder above the grid" },
             h(PrefToggle, { label: "Folders on top", on: prefs.foldersOnTop, onChange: (value) => setPref("foldersOnTop", value) })),
           h(PrefRow, { title: "Hover previews", hint: "Plays the clip's own file when the pointer rests on a tile, skipping ahead every second. Off by default — it streams the real file and is heavy for a decoration." },
@@ -15893,13 +16749,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       }
       if (section === "server") {
         const serverCfg = cfg || {};
-        const thumbLabel = serverCfg.thumbBase === "off"
-          ? "Stash images"
-          : serverCfg.thumbBase
-          ? String(serverCfg.thumbBase).replace(/^https?:\/\//, "")
-          : THUMB_BASE
-          ? String(THUMB_BASE).replace(/^https?:\/\//, "") + " (auto)"
-          : "Stash images";
         const minLabel = Number(serverCfg.minDuration) > 0
           ? "under " + serverCfg.minDuration + "s skipped"
           : "no minimum";
@@ -15912,11 +16761,11 @@ function TagsPage({ onPick, onMarkers, onBack }) {
               h("div", null, h("dt", null, "Plays"), h("dd", null, serverCfg.source === "markers" ? "Markers" : "All scenes")),
               h("div", null, h("dt", null, "Short clips"), h("dd", null, minLabel)),
               h("div", null, h("dt", null, "Flag tag"), h("dd", null, serverCfg.flagTag || FLAG_TAG_FALLBACK)),
-              h("div", null, h("dt", null, "Thumbnails"), h("dd", null, thumbLabel))
             )
           ),
           !serverCfg.setupDone && h("p", { className: "stk-set-block-sub" }, "Setup has not been completed on this server."),
           h("button", { type: "button", className: "stk-btn stk-primary", onClick: () => onRunSetup() }, "Run setup again"),
+          h(OptimizeImages, null),
           h("p", { className: "stk-sub" },
             "Feed definitions, the privacy lock and every appearance switch stay in this browser. Only the settings above are shared by every device that opens this server.")
         );
@@ -15930,6 +16779,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           h("p", { className: "stk-sub" }, "Settings lives in the drawer, not on the bar. Feed is fixed on the far left.")
         );
       }
+
       return h(React.Fragment, null,
         h("p", { className: "stk-sub" }, "Hearts are written to Stash as rating100. Any rated scene appears in the Favorites feed, and in Stash's own rating filter. Feed definitions live in this browser only."),
         h("p", { className: "stk-sub" }, "Long-press the middle of the video for actions · hold the right side to fast-forward · hold the left to rewind · pinch to zoom · long-press then drag to move the frame · double-tap the middle to step the crop · double-tap the left or right edge to jump 5 s · scrub the bar, then push up for a Marker."),
@@ -16015,7 +16865,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         );
       }
       return h(SettingsRow, {
-        key: id, icon: meta.icon, title: meta.title,
+        key: id, icon: meta.icon, title: meta.title, dot: id === "operations" && opsBadge,
         onClick: id === "operations" ? () => onOpenOps() : () => onSection(id),
       });
     }
@@ -16122,7 +16972,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
      place. Each step writes to the server on the last tap, not per step, so a
      half-finished run leaves the config exactly as it found it. */
 
-  const SETUP_STEPS = ["welcome", "source", "duration", "flag", "thumbs", "done"];
+  const SETUP_STEPS = ["welcome", "source", "duration", "flag", "done"];
 
   const DURATION_OPTIONS = [
     { value: 0, label: "Off", note: "Play everything, however short" },
@@ -16173,7 +17023,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       cfg.minDuration == null ? 10 : Number(cfg.minDuration)
     );
     const [flagTag, setFlagTag] = useState(cfg.flagTag || FLAG_TAG_FALLBACK);
-    const [useThumbs, setUseThumbs] = useState(cfg.thumbBase !== "off");
     const [counts, setCounts] = useState(null);
     const [probe, setProbe] = useState("idle");
     const [tagState, setTagState] = useState("idle"); /* idle | found | new */
@@ -16236,27 +17085,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     }, [id, flagTag]);
 
     /* thumbnail sidecar: the port guess covers 9997/9998 only, so a fresh
-       server on another port silently loses it — say so instead of pretending */
-    useEffect(() => {
-      if (id !== "thumbs") return undefined;
-      if (!THUMB_BASE) {
-        setProbe("none");
-        return undefined;
-      }
-      let alive = true;
-      setProbe("checking");
-      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = window.setTimeout(() => controller && controller.abort(), 2500);
-      fetch(THUMB_BASE + "/healthz", controller ? { signal: controller.signal } : undefined)
-        .then((res) => alive && setProbe(res && res.ok ? "ok" : "down"))
-        .catch(() => alive && setProbe("down"))
-        .then(() => window.clearTimeout(timer));
-      return () => {
-        alive = false;
-        window.clearTimeout(timer);
-        if (controller) controller.abort();
-      };
-    }, [id]);
 
     /* the step body slides in from the side you are travelling towards, so Back
        reads as going back rather than as another forward step */
@@ -16275,8 +17103,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           source,
           minDuration: Number(minDuration) || 0,
           flagTag: (flagTag || "").trim() || FLAG_TAG_FALLBACK,
-          /* "off" always uses Stash's own images; "" keeps the port guess */
-          thumbBase: useThumbs ? (cfg.thumbBase === "off" ? "" : cfg.thumbBase || "") : "off",
           setupDone: true,
         });
         onDone();
@@ -16405,45 +17231,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         );
       }
 
-      if (id === "thumbs") {
-        return h(
-          React.Fragment,
-          null,
-          h("h1", { className: "stk-setup-title" }, "Thumbnails"),
-          h(
-            "p",
-            { className: "stk-setup-sub" },
-            "A small service beside Stash renders 320 px tiles. Without it grids use Stash's own full-size images: it works, it is just slower."
-          ),
-          h(
-            "div",
-            { className: "stk-setup-status stk-" + probe },
-            h("span", { className: "stk-setup-dot-live" }),
-            probe === "checking" && "Checking…",
-            probe === "ok" && "Service found at " + String(THUMB_BASE || "").replace(/^https?:\/\//, ""),
-            probe === "down" && "No answer from " + String(THUMB_BASE || "").replace(/^https?:\/\//, ""),
-            probe === "none" && "No thumbnail service detected on this server",
-            probe === "idle" && "Not checked yet"
-          ),
-          h(
-            "div",
-            { className: "stk-setup-toggle-row" },
-            h("span", null, "Use thumbnails"),
-            h(PrefToggle, {
-              label: "Use thumbnails",
-              on: useThumbs,
-              onChange: (value) => setUseThumbs(value),
-            })
-          ),
-          probe === "none" &&
-            h(
-              "p",
-              { className: "stk-setup-hint" },
-              "Set the service URL in Stash → Settings → Plugins → StashTok if you run one on another port."
-            )
-        );
-      }
-
       const sourceLabel = source === "markers" ? "Markers" : "All scenes";
       const durationLabel =
         Number(minDuration) === 0 ? "No minimum" : "Under " + minDuration + "s skipped";
@@ -16459,7 +17246,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           h("div", null, h("dt", null, "Plays"), h("dd", null, sourceLabel)),
           h("div", null, h("dt", null, "Short clips"), h("dd", null, durationLabel)),
           h("div", null, h("dt", null, "Flag tag"), h("dd", null, (flagTag || "").trim() || FLAG_TAG_FALLBACK)),
-          h("div", null, h("dt", null, "Thumbnails"), h("dd", null, useThumbs ? (THUMB_BASE ? "Service" : "Stash images") : "Stash images"))
         ),
         error && h("p", { className: "stk-setup-error", role: "alert" }, error)
       );
@@ -16609,11 +17395,197 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     );
   }
 
+  /* ---- optimize performer portraits ---------------------------------- *
+   * Stash stores the bytes it was given: a portrait uploaded as PNG stays a
+   * 300-500 KB PNG however small the card that draws it. This converts the
+   * PNG ones to JPEG in the page — canvas can decode and re-encode, and
+   * performerUpdate takes the new bytes back — so no process is involved.
+   * The old blob stays on disk (Stash only writes a new one), so an undo is a
+   * copy of blobs/ back, and Stash's own Clean task is what finally drops it. */
+  const IMAGE_SWEEP_KEY = "stashTok.imageSweep";
+
+  function readImageSweep() {
+    try {
+      const parsed = JSON.parse(window.localStorage.getItem(IMAGE_SWEEP_KEY) || "null");
+      if (parsed && typeof parsed === "object" && Array.isArray(parsed.ids)) return parsed;
+    } catch (e) {
+      /* ignore */
+    }
+    return { ids: [], next: 0, converted: 0, saved: 0, seen: 0, done: false, started: "" };
+  }
+
+  function writeImageSweep(state) {
+    try {
+      window.localStorage.setItem(IMAGE_SWEEP_KEY, JSON.stringify(state));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  async function performerIds() {
+    const out = [];
+    for (let page = 1; page <= 60; page += 1) {
+      const data = await gql(
+        `query StashTokPerfIds($page: Int!) {
+          findPerformers(filter: { page: $page, per_page: 200, sort: "id", direction: ASC }) {
+            performers { id }
+          }
+        }`,
+        { page }
+      );
+      const rows = (data.findPerformers && data.findPerformers.performers) || [];
+      rows.forEach((row) => out.push(String(row.id)));
+      if (rows.length < 200) break;
+    }
+    return out;
+  }
+
+  /* one performer: fetch, sniff, re-encode, write back. Returns bytes saved. */
+  async function convertPerformerImage(id) {
+    const res = await fetch("/performer/" + encodeURIComponent(id) + "/image", { credentials: "same-origin" });
+    if (!res.ok) return { skipped: "no image" };
+    const buf = await res.arrayBuffer();
+    const head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+    const isPng = head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47;
+    if (!isPng) return { skipped: "not png" };
+    const bitmap = await createImageBitmap(new Blob([buf]));
+    const scale = Math.min(1, 1500 / Math.max(bitmap.width, bitmap.height));
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    /* JPEG has no alpha: portraits are opaque, so black is a safe fill */
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(bitmap, 0, 0, width, height);
+    if (bitmap.close) bitmap.close();
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob) return { skipped: "encode failed" };
+    const image = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(blob);
+    });
+    await gql(
+      `mutation StashTokPerformerImage($id: ID!, $image: String!) {
+        performerUpdate(input: { id: $id, image: $image }) { id }
+      }`,
+      { id, image }
+    );
+    return { before: buf.byteLength, after: blob.size, from: bitmap.width + "x" + bitmap.height, to: width + "x" + height };
+  }
+
+  function OptimizeImages() {
+    const [sweep, setSweep] = useState(readImageSweep);
+    const [running, setRunning] = useState(false);
+    const [note, setNote] = useState("");
+    const stopRef = useRef(false);
+
+    function save(next) {
+      writeImageSweep(next);
+      setSweep(next);
+    }
+
+    async function start() {
+      if (running) return;
+      stopRef.current = false;
+      setRunning(true);
+      setNote("");
+      let state = readImageSweep();
+      try {
+        if (!state.ids.length || state.done) {
+          state = { ids: await performerIds(), next: 0, converted: 0, saved: 0, seen: 0, done: false, started: new Date().toISOString() };
+          save(state);
+        }
+      } catch (err) {
+        setNote("Could not list performers: " + String((err && err.message) || err));
+        setRunning(false);
+        return;
+      }
+      let sinceSave = 0;
+      for (let i = state.next; i < state.ids.length; i += 1) {
+        if (stopRef.current) {
+          save(Object.assign({}, state, { next: i }));
+          break;
+        }
+        const id = state.ids[i];
+        let result = null;
+        try {
+          result = await convertPerformerImage(id);
+        } catch (err) {
+          result = { skipped: String((err && err.message) || err) };
+        }
+        state.seen += 1;
+        if (result && result.before) {
+          state.converted += 1;
+          state.saved += Math.max(0, result.before - result.after);
+        }
+        state.next = i + 1;
+        sinceSave += 1;
+        if (sinceSave >= 10 || i === state.ids.length - 1) {
+          save(Object.assign({}, state));
+          sinceSave = 0;
+        }
+        /* yield so the page still paints and Stop is reachable */
+        if (i % 25 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
+      const finished = state.next >= state.ids.length;
+      save(Object.assign({}, state, { done: finished }));
+      setRunning(false);
+      if (finished) setNote("Finished. " + (state.saved / 1048576).toFixed(1) + " MB freed.");
+    }
+
+    function reset() {
+      save({ ids: [], next: 0, converted: 0, saved: 0, seen: 0, done: false, started: "" });
+      setNote("");
+    }
+
+    const total = sweep.ids.length;
+    const pct = total ? Math.round((sweep.next / total) * 100) : 0;
+    return h(
+      "section",
+      { className: "stk-set-block" },
+      h("h4", { className: "stk-set-block-head" }, "Optimize portraits"),
+      h(
+        "p",
+        { className: "stk-set-block-sub" },
+        "Portraits uploaded as PNG are often 300-500 KB for a card that draws them at 200 px. " +
+          "This re-encodes the PNG ones as JPEG (q85, long edge 1500) in this tab and writes them back through Stash. " +
+          "Nothing is resized below 1500 px and JPEGs are left alone."
+      ),
+      total
+        ? h(
+            "p",
+            { className: "stk-setup-summary-line" },
+            fmtCount(sweep.next) + " / " + fmtCount(total) + " checked · " + fmtCount(sweep.converted) +
+              " converted · " + (sweep.saved / 1048576).toFixed(1) + " MB freed"
+          )
+        : null,
+      h(
+        "div",
+        { className: "stk-setup-toggle-row" },
+        h("span", null, running ? pct + "% — safe to leave this tab open" : "Ready"),
+        h(
+          "button",
+          { type: "button", className: "stk-btn" + (running ? "" : " stk-primary"), onClick: running ? () => { stopRef.current = true; } : start },
+          running ? "Stop" : total && !sweep.done ? "Continue" : "Scan & convert"
+        )
+      ),
+      note && h("p", { className: "stk-set-block-sub" }, note),
+      h(
+        "p",
+        { className: "stk-set-block-sub" },
+        "Originals stay on disk as unreferenced blobs until Stash's Clean task runs, and a copy of every PNG blob is in Docker/stash-blobs-backup/2026-11-30 on this host. " +
+          "Undo = copy that back and re-run this."
+      ),
+      total ? h("button", { type: "button", className: "stk-btn", onClick: reset }, "Reset the sweep") : null
+    );
+  }
+
   function StashTokApp() {
     const { cfg: baseCfg, loaded: cfgLoaded, reload: reloadCfg } = usePluginConfig();
-    /* thumbnails: explicit setting wins, "off" disables, otherwise guess from the port */
-    const thumbSetting = baseCfg.thumbBase;
-    THUMB_BASE = thumbSetting === "off" ? "" : thumbSetting || guessThumbBase();
     const [prefs, setPrefs] = useState(loadPrefs);
     /* setup owns the screen on a server that has never been configured and on
        a device that has never finished it. Both flags are set by the wizard;
@@ -16787,6 +17759,9 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         active: tab === target,
         icon: option.icon,
         label: option.label,
+        /* the door to the tasks list carries the dot; the pages behind it
+           repeat it until the list has actually been seen */
+        dot: option.id === "settings" && opsBadge,
         onClick: () => runNav(option.id),
         onLongPress: () => setNavPicker({ slot, id: option.id }),
       });
@@ -16865,6 +17840,21 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     );
     const excludeSig = excludeNames.join("|");
     const [excludeTagIds, setExcludeTagIds] = useState(() => readExcludeCache(excludeNames));
+    /* Duplicate scenes are hidden the same way the SFW/Social tags are: their ids
+       come from Stash's own _Duplicate* family, resolved once. A pref turns the
+       merge off, so "unhide" is a switch rather than a second code path. */
+    const [dupeHideIds, setDupeHideIds] = useState([]);
+    useEffect(() => {
+      let alive = true;
+      duplicateTagIds()
+        .then((ids) => {
+          if (alive) setDupeHideIds(ids || []);
+        })
+        .catch(() => undefined);
+      return () => {
+        alive = false;
+      };
+    }, []);
     useEffect(() => {
       let alive = true;
       const list = Array.from(
@@ -16887,7 +17877,12 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         alive = false;
       };
     }, [excludeSig]);
-    const cfg = { ...baseCfg, sfw, excludeTagIds, hideSig: excludeTagIds.join(",") };
+    /* hiding duplicates is on unless the user switched it off */
+    const hideDupesOn = prefs.hideDuplicates !== false;
+    const hiddenTagIds = hideDupesOn && dupeHideIds.length
+      ? Array.from(new Set(excludeTagIds.concat(dupeHideIds)))
+      : excludeTagIds;
+    const cfg = { ...baseCfg, sfw, excludeTagIds: hiddenTagIds, hideSig: hiddenTagIds.join(",") };
     /* the QA harness drives the real UI, but a filter string is invisible in the
        DOM — expose the builder behind ?qa= so a test can assert what a feed asks
        Stash for (and that the exclusions actually rode along) */
@@ -17014,6 +18009,10 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     /* which settings page is open: "" is the index, "feeds" the feeds page, ... */
     const [settingsRoute, setSettingsRoute] = useState("");
     const [duo, setDuo] = useState(false);
+    /* one job-queue query for the whole shell: the badges in the menu, in
+       settings and over the tasks list all read this answer */
+    const jobWatch = useJobWatch(5000);
+    const opsBadge = jobWatch.unseen.length > 0;
 
     const [refreshKey, setRefreshKey] = useState(0);
     const [builder, setBuilder] = useState(null); // {spec} | 'new' | null
@@ -17052,12 +18051,16 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     const [folderView, setFolderView] = useState(null);
     const [folderProfile, setFolderProfile] = useState(null);
     const [profileOpen, setProfileOpen] = useState(false);
+    /* the global search term as the URL carries it, plus a counter so that going
+       back to the same ?q= re-applies it even if the user typed something else
+       in between (the input keeps its own state while typing) */
+    const [searchRoute, setSearchRoute] = useState({ q: "", seq: 0 });
 
     /* thumbnails stay blurred; pressing one peeks at it, nothing switches the blur off */
     useEffect(() => {
       const down = (event) => {
         const target = event.target;
-        const host = target && target.closest && target.closest(".stk-tile, .stk-account, .stk-search-row, .stk-cover, .stk-card");
+        const host = target && target.closest && target.closest(".stk-tile, .stk-account, .stk-search-row, .stk-cover, .stk-card, .stk-fav-tile, .stk-fav-perf, .stk-perfcircle, .stk-stage");
         if (host) host.classList.add("stk-peek");
       };
       const up = () => {
@@ -17294,7 +18297,20 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         setTab("folders");
         return;
       }
-      if (rest === "search") {
+      /* /search, /search?q=<term> (and the &q= spelling): the term lives in the
+         URL, so a saved link, a reload and the back button all land on the same
+         results instead of an empty box */
+      if (rest === "search" || rest.indexOf("search?") === 0 || rest.indexOf("search&") === 0) {
+        /* the box mirrors the URL: no ?q= means an empty search */
+        let term = "";
+        if (rest.length > 6 && (rest.charAt(6) === "?" || rest.charAt(6) === "&")) {
+          try {
+            term = new URLSearchParams(rest.slice(7)).get("q") || "";
+          } catch (err) {
+            term = "";
+          }
+        }
+        setSearchRoute((cur) => ({ q: term, seq: cur.seq + 1 }));
         setTab("search");
         return;
       }
@@ -17946,6 +18962,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         onBack: closeProfile,
         onOpenTag: openTagPage,
         onProfileOpen: setProfileOpen,
+        onMenu: () => setNavOpen(true),
         initialPerformer: performerFilter,
         prefs,
         favoritesOnly: favOnlyProfile,
@@ -17957,6 +18974,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         onBack: closeProfile,
         onOpenTag: openTagPage,
         onProfileOpen: setProfileOpen,
+        onMenu: () => setNavOpen(true),
         initialPerformer: performerFilter,
         prefs,
         favoritesOnly: favOnlyProfile,
@@ -18068,6 +19086,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       });
     } else if (tab === "search") {
       body = h(SearchPage, {
+        initialQuery: searchRoute.q,
+        routeSeq: searchRoute.seq,
         onBack: () => {
           if (window.history.length > 1) window.history.back();
           else {
@@ -18142,7 +19162,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
             h(Icon, { name: "x", size: 18 })
           )
         ),
-        h(OperationsPanel, null)
+        h(OperationsPanel, { tasksBadge: opsBadge, onSeenTasks: jobWatch.markSeen })
       );
     } else if (tab === "settings") {
       /* a section page keeps the top bar's left slot as its own back button, so
@@ -18197,6 +19217,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
             setTab("ops");
             goTo("ops");
           },
+          opsBadge,
           feedDraft: feedDraftRef.current,
           onBack: backSection,
           onDraftFeed: (next) => { feedDraftRef.current = next; },
@@ -18475,9 +19496,40 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                   onClick: () => (id === "feed" ? goHome() : runNav(id)),
                 },
                 h(Icon, { name: icon, size: 18 }),
+                id === "settings" && opsBadge
+                  ? h("span", { className: "stk-desk-dot", "aria-label": "New activity" })
+                  : null,
                 h("span", { className: "stk-desk-label" }, label)
               )
-            )
+            ),
+            /* the shortcut the sidebar keeps while anything is running: name,
+               percent, and one tap into Operations → Tasks */
+            jobWatch.hasTasks &&
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "stk-desk-tasks",
+                  title: "Running tasks — open Operations",
+                  onClick: () => {
+                    setTab("ops");
+                    goTo("ops");
+                  },
+                },
+                h("span", { className: "stk-desk-tasks-pulse", "aria-hidden": "true" }),
+                h(
+                  "span",
+                  { className: "stk-desk-tasks-copy" },
+                  h("span", { className: "stk-desk-tasks-name" }, jobShortName(jobWatch.jobs[0])),
+                  h(
+                    "span",
+                    { className: "stk-desk-tasks-meta" },
+                    jobWatch.jobs.length > 1
+                      ? jobWatch.jobs.length + " tasks"
+                      : jobPercent(jobWatch.jobs[0]) + "%"
+                  )
+                )
+              )
           ),
         duo
           ? h(
@@ -18591,7 +19643,80 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                           h(Icon, { name: row[2], size: 18 }),
                           h("span", null, row[1])
                         )
-                      )
+                      ),
+
+                      /* the open performer's actions live here, under the one
+                         menu the app has; the page draws no menu of its own */
+                      tab === "performers" && performerFilter &&
+                        h(
+                          "div",
+                          { className: "stk-drawer-group" },
+                          h("div", { className: "stk-drawer-sub" }, performerFilter.name || "This performer"),
+                          profileActions.stashLink &&
+                            h(
+                              "button",
+                              {
+                                className: "stk-drawer-row",
+                                onClick: () => {
+                                  setNavOpen(false);
+                                  window.open(profileActions.stashLink, "_blank", "noopener");
+                                },
+                              },
+                              h(Icon, { name: "external", size: 18 }),
+                              h("span", null, "View on Stash")
+                            ),
+                          !profileActions.folderProfile &&
+                            h(
+                              "button",
+                              {
+                                className: "stk-drawer-row",
+                                onClick: () => {
+                                  setNavOpen(false);
+                                  window.dispatchEvent(new CustomEvent("stashtok-profile-action", { detail: "attrs" }));
+                                },
+                              },
+                              h(Icon, { name: "tag", size: 18 }),
+                              h("span", null, "Performer tags")
+                            ),
+                          !profileActions.folderProfile &&
+                            h(
+                              "button",
+                              {
+                                className: "stk-drawer-row",
+                                onClick: () => {
+                                  setNavOpen(false);
+                                  window.dispatchEvent(new CustomEvent("stashtok-profile-action", { detail: "dupes" }));
+                                },
+                              },
+                              h(Icon, { name: "dupe", size: 18 }),
+                              h("span", null, "Detect duplicates")
+                            ),
+                          profileActions.folder &&
+                            h(
+                              "button",
+                              {
+                                className: "stk-drawer-row",
+                                onClick: () => {
+                                  setNavOpen(false);
+                                  goTo("folder/" + encodeURIComponent(profileActions.folder));
+                                },
+                              },
+                              h(Icon, { name: "folder", size: 18 }),
+                              h("span", null, "Open folder")
+                            ),
+                          h(
+                            "button",
+                            {
+                              className: "stk-drawer-row",
+                              onClick: () => {
+                                setNavOpen(false);
+                                if (navigator.clipboard) navigator.clipboard.writeText(window.location.href);
+                              },
+                            },
+                            h(Icon, { name: "link", size: 18 }),
+                            h("span", null, "Copy link")
+                          )
+                        )
                     )
                   ),
 
@@ -18623,6 +19748,31 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           }),
           navSlots.map((id, slot) => navSlotButton(id, slot))
         ),
+
+        /* the same shortcut as the sidebar's, for the layout that has no
+           sidebar: a pill sitting on the nav bar while anything is running */
+        !desktop &&
+          jobWatch.hasTasks &&
+          h(
+            "button",
+            {
+              type: "button",
+              className: "stk-tasks-pill",
+              onClick: () => {
+                setTab("ops");
+                goTo("ops");
+              },
+            },
+            h("span", { className: "stk-tasks-pill-pulse", "aria-hidden": "true" }),
+            h("span", { className: "stk-tasks-pill-name" }, jobShortName(jobWatch.jobs[0])),
+            h(
+              "span",
+              { className: "stk-tasks-pill-pct" },
+              jobWatch.jobs.length > 1
+                ? jobWatch.jobs.length + " tasks"
+                : jobPercent(jobWatch.jobs[0]) + "%"
+            )
+          ),
 
         feedOptions &&
           h(
@@ -18757,12 +19907,15 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           h(
             Nav.Link,
             { as: "div", key: "stash-tok-nav", className: "col-4 col-sm-3 col-md-2 col-lg-auto" },
+            /* Stash serves the plugin's own page (ui.assets), so this is a plain
+               navigation to it: the app then runs as its own document, with no
+               Stash shell around it. The in-Stash route stays registered as a
+               fallback for an old /stashtok bookmark. */
             h(
-              NavLink,
+              "a",
               {
-                to: ROUTE,
+                href: "/plugin/stashtok/assets/app/",
                 className: "btn minimal p-4 p-xl-2 d-flex d-xl-inline-block flex-column justify-content-between align-items-center",
-                activeClassName: "active",
               },
               h(Icon, { name: "play", size: 18, className: "nav-menu-icon d-block d-xl-inline mb-2 mb-xl-0" }),
               h("span", null, "StashTok")
@@ -18822,5 +19975,5 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     );
   });
 
-  window.StashTok = { version: "0.1.1", feeds: loadFeeds };
+  window.StashTok = { version: "0.2.0", feeds: loadFeeds };
 })();

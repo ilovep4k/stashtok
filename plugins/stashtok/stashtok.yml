@@ -1,9 +1,19 @@
 name: StashTok
 description: Full-screen, TikTok-style vertical feed for your scenes and markers, with pinch zoom, swipe navigation, hold-to-fast-forward and a marker scrub bar.
-version: 0.3.25
+version: 0.2.0
 url: https://github.com/ilovep4k/stashtok
 ui:
+  # Stash serves this directory as static files on its own origin, which is how
+  # the app gets a page of its own (app/index.html) instead of a route inside
+  # Stash's SPA. The nav link opens that page; the app then runs with no shell.
+  # publish only the app directory: the yml, ops/ and the source files stay
+  # inside the plugin folder where Stash's plugin loader expects them
+  assets:
+    /app: app
   javascript:
+    # icons.js first: it only sets window.STK_POSITION_ICONS, and stashTok.js
+    # reads that map once at start-up to build its chip lookups
+    - icons.js
     - stashTok.js
   css:
     - stashTok.css
@@ -48,14 +58,14 @@ settings:
     displayName: Double-tap to heart
     description: Double-tapping the video hearts the scene. When zoomed in, double-tap resets the zoom instead.
     type: BOOLEAN
+  transcodeIncompatible:
+    displayName: Play incompatible files
+    description: Play scenes the browser cannot decode (MKV, HEVC, older codecs) by streaming Stash's on-the-fly H.264 transcode. Works, but uses CPU for every viewer and the scrub bar cannot seek inside those clips.
+    type: BOOLEAN
   minDuration:
     displayName: Minimum duration (seconds)
     description: Scenes shorter than this are left out of every feed. Default 10 seconds; set 0 to include everything. The Shorts feed ignores this.
     type: NUMBER
-  thumbBase:
-    displayName: Thumbnail service URL
-    description: Resizing sidecar (see tools/thumbs-service). Empty = auto, which uses the sidecar beside this instance (9997 to 18997, 9998 to 18996) and falls back to Stash's own images if it is unreachable. Set a URL to override, or off to always use Stash.
-    type: STRING
 
 # Plugin tasks run inside the Stash process, in the same job queue as a scan:
 # they keep going when the page is closed and expose progress and a Stop.

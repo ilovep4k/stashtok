@@ -26,7 +26,7 @@ jobs:
 
       - name: Verify manifest matches tag
         run: |
-          VERSION=$(sed -n 's/^version: *//p' plugins/stashTok/stashTok.yml)
+          VERSION=$(sed -n 's/^version: *//p' plugins/stashtok/stashtok.yml)
           if [ "v$VERSION" != "${GITHUB_REF_NAME}" ]; then
             echo "stashTok.yml says $VERSION but tag is ${GITHUB_REF_NAME}" >&2
             exit 1

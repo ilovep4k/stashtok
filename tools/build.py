@@ -6,6 +6,10 @@ Usage:
 
 Writes dist/stashTok.zip and index.yml (with a real sha256), so the repo can be
 added in Stash via Settings -> Plugins -> Available Plugins -> Add Source.
+
+The zip must carry everything the manifest points at, not just the JS: the
+`app` asset directory (the plugin's own page) and the `ops` task scripts are
+loaded out of the extracted folder at runtime.
 """
 import argparse
 import datetime
@@ -14,9 +18,21 @@ import pathlib
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PLUGIN = ROOT / "plugins" / "stashTok"
+PLUGIN = ROOT / "plugins" / "stashtok"
 DIST = ROOT / "dist"
-FILES = ["stashTok.yml", "stashTok.js", "stashTok.css"]
+
+# (source relative to the plugin folder, path inside the zip). The repo folder
+# is lowercase; Stash's plugin id stays the historical `stashTok`, so the
+# manifest is renamed on the way in.
+FILES = [
+    ("stashtok.yml", "stashTok.yml"),
+    ("stashTok.js", "stashTok.js"),
+    ("stashTok.css", "stashTok.css"),
+    ("icons.js", "icons.js"),
+    ("ops/attrSync.js", "ops/attrSync.js"),
+]
+# whole directories that ship as-is
+TREES = ["app"]
 
 
 def main() -> None:
@@ -27,15 +43,22 @@ def main() -> None:
     DIST.mkdir(exist_ok=True)
     zip_path = DIST / "stashTok.zip"
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name in FILES:
-            source = PLUGIN / name
+        for source_name, arc_name in FILES:
+            source = PLUGIN / source_name
             if not source.exists():
                 raise SystemExit(f"missing {source}")
-            archive.write(source, f"stashTok/{name}")
+            archive.write(source, f"stashTok/{arc_name}")
+        for tree in TREES:
+            folder = PLUGIN / tree
+            if not folder.is_dir():
+                raise SystemExit(f"missing {folder} (run tools/build-page.py)")
+            for source in sorted(folder.rglob("*")):
+                if source.is_file():
+                    archive.write(source, f"stashTok/{tree}/{source.relative_to(folder).as_posix()}")
 
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
-    version = "0.1.0"
-    for line in (PLUGIN / "stashTok.yml").read_text().splitlines():
+    version = "0.0.0"
+    for line in (PLUGIN / "stashtok.yml").read_text().splitlines():
         if line.startswith("version:"):
             version = line.split(":", 1)[1].strip()
 
@@ -53,6 +76,7 @@ def main() -> None:
     (DIST / "index.yml").write_text(index)
     print(f"wrote {zip_path} ({zip_path.stat().st_size} bytes)")
     print(f"sha256 {digest}")
+    print(f"version {version}")
     print("wrote index.yml")
 
 
