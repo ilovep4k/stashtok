@@ -13345,21 +13345,36 @@ void main() {
     return (asked || "http://" + window.location.hostname + ":19000").replace(/\/$/, "");
   }
 
-  function SearchPage({ initialQuery, routeSeq, onPickScene, onPickPerformer, onPickFolder, onBack }) {
-    const [query, setQuery] = useState(() => initialQuery || "");
-    /* the term stays in the URL: every keystroke replaces the current history
-       entry, so Back leaves the search page instead of walking the typing */
-    useEffect(() => {
-      const term = query.trim();
-      goTo(term ? "search?q=" + encodeURIComponent(term) : "search", true);
-    }, [query]);
-    /* a route (cold load, or Back from a result) overwrites what was typed */
-    useEffect(() => {
-      if (!routeSeq) return;
-      setQuery(initialQuery || "");
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [routeSeq]);
+  /* ---- one search, every door -------------------------------------------
+     The sidebar panel, the dedicated page and the mobile tab all render the
+     same list: performers first (a name is what you type to find one), then
+     folders, markers and scenes. Only the chrome around the list differs, so
+     the experience is identical wherever search was opened from. */
+
+  /* "/Onlyfans/babybrooklynnn/coomer/videos" reads as "babybrooklynnn/coomer/videos":
+     the library root is the same on every row, so it is noise */
+  function folderLabel(path, roots) {
+    const clean = String(path || "");
+    const root = (roots || [])
+      .filter((entry) => clean === entry || clean.indexOf(entry + "/") === 0)
+      .sort((a, b) => b.length - a.length)[0];
+    const rest = root ? clean.slice(root.length + 1) : clean.replace(/^\/+/, "");
+    return rest || clean;
+  }
+
+  function useSearchResults(query) {
+    const [roots, setRoots] = useState(() => LIB_ROOTS || []);
     const [results, setResults] = useState({ folders: [], performers: [], markers: [], scenes: [], busy: false, term: "" });
+
+    useEffect(() => {
+      let alive = true;
+      loadLibraryRoots().then((list) => {
+        if (alive) setRoots(list || []);
+      });
+      return () => {
+        alive = false;
+      };
+    }, []);
 
     useEffect(() => {
       const term = query.trim();
@@ -13390,10 +13405,13 @@ void main() {
           .then((data) => {
             if (!alive) return;
             setResults({
-              folders: ((data.findFolders && data.findFolders.folders) || []).map((row) => ({
-                name: String(row.path).split("/").filter(Boolean).pop() || row.path,
-                folder: row.path,
-              })),
+              folders: ((data.findFolders && data.findFolders.folders) || [])
+                /* Synology thumbnail folders are noise: they duplicate their parent */
+                .filter((row) => !/\/@eaDir(\/|$)/i.test(String(row.path)))
+                .map((row) => ({
+                  name: String(row.path).split("/").filter(Boolean).pop() || row.path,
+                  folder: row.path,
+                })),
               performers: (data.findPerformers && data.findPerformers.performers) || [],
               markers: (data.findSceneMarkers && data.findSceneMarkers.scene_markers) || [],
               scenes: (data.findScenes && data.findScenes.scenes) || [],
@@ -13409,15 +13427,209 @@ void main() {
       };
     }, [query]);
 
+    return [results, roots];
+  }
+
+  /* the list itself. compact is the sidebar panel: same rows, one line of
+     meta, so a narrow column still reads at a glance */
+  function SearchResults({ results, roots, compact, onPickPerformer, onPickFolder, onPickScene }) {
+    const term = results.term || "";
+    if (term.length < 2) {
+      return h("div", { className: "stk-state" }, h("p", null, "Type at least two characters."));
+    }
+    if (results.busy) {
+      return h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }));
+    }
+
     function section(title, rows) {
       if (!rows.length) return null;
       return h(
         "div",
-        { className: "stk-search-section" },
+        { className: "stk-search-section" + (compact ? " stk-compact" : "") },
         h("h4", null, title),
         rows
       );
     }
+
+    return h(
+      "div",
+      null,
+      section(
+        "Performers",
+        results.performers.map((performer) =>
+          h(
+            "button",
+            { key: performer.id, className: "stk-search-row", onClick: () => onPickPerformer(performer) },
+            h("div", {
+              className: "stk-search-thumb stk-search-thumb-round stk-search-thumb-perf",
+              style: { backgroundImage: `url("${rel(performer.image_path)}")` },
+            }),
+            h(
+              "div",
+              { className: "stk-search-body" },
+              h("div", { className: "stk-account-name" }, performer.name),
+              h("div", { className: "stk-account-meta" }, fmtCount(performer.scene_count) + " scenes")
+            )
+          )
+        )
+      ),
+      section(
+        "Folders",
+        results.folders.map((row) =>
+          h(
+            "button",
+            { key: "folder-" + row.folder, className: "stk-search-row", onClick: () => onPickFolder(row) },
+            h(
+              "div",
+              { className: "stk-search-thumb stk-search-thumb-round stk-search-thumb-folder" },
+              h(Icon, { name: "folder", size: 16 })
+            ),
+            h(
+              "div",
+              { className: "stk-search-body stk-search-body-folder" },
+              h("div", { className: "stk-search-path" }, folderLabel(row.folder, roots))
+            )
+          )
+        )
+      ),
+      section(
+        "Markers",
+        results.markers.map((marker) =>
+          h(
+            "button",
+            {
+              key: marker.id,
+              className: "stk-search-row",
+              onClick: () => onPickScene(marker.scene && marker.scene.id, marker.seconds, marker.title),
+            },
+            h("div", {
+              className: "stk-search-thumb",
+              style: { backgroundImage: `url("${rel(marker.scene && marker.scene.paths && marker.scene.paths.screenshot)}")` },
+            }),
+            h(
+              "div",
+              { className: "stk-search-body" },
+              h("div", { className: "stk-account-name" }, marker.title || "Marker"),
+              h(
+                "div",
+                { className: "stk-account-meta" },
+                [fmtTime(marker.seconds), ((marker.scene && marker.scene.performers) || []).map((row) => row.name).join(", ")]
+                  .filter(Boolean)
+                  .join(" · ")
+              )
+            )
+          )
+        )
+      ),
+      section(
+        "Scenes",
+        results.scenes.map((scene) =>
+          h(
+            "button",
+            { key: scene.id, className: "stk-search-row", onClick: () => onPickScene(scene.id, 0, scene.title) },
+            h("div", {
+              className: "stk-search-thumb",
+              style: { backgroundImage: `url("${rel(scene.paths && scene.paths.screenshot)}")` },
+            }),
+            h(
+              "div",
+              { className: "stk-search-body" },
+              h("div", { className: "stk-account-name" }, scene.title || ((scene.files[0] || {}).path || "").split("/").pop()),
+              h(
+                "div",
+                { className: "stk-account-meta" },
+                [(scene.performers || []).map((row) => row.name).join(", "), fmtTime((scene.files[0] || {}).duration || 0)]
+                  .filter(Boolean)
+                  .join(" · ")
+              )
+            )
+          )
+        )
+      ),
+      !results.performers.length && !results.markers.length && !results.scenes.length
+        ? h("div", { className: "stk-state" }, h("p", null, "Nothing matches \u201c" + term + "\u201d."))
+        : null
+    );
+  }
+
+  /* the sidebar's own search: the rail shrinks to its icons and this column
+     opens next to it, which is the shape TikTok's sidebar search has */
+  function SearchPanel({ initialQuery, onClose, onPickPerformer, onPickFolder, onPickScene }) {
+    const [query, setQuery] = useState(initialQuery || "");
+    const inputRef = useRef(null);
+    const [results, roots] = useSearchResults(query);
+
+    useEffect(() => {
+      const timer = window.setTimeout(() => {
+        if (inputRef.current) inputRef.current.focus();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }, []);
+
+    useEffect(() => {
+      const onKey = (event) => {
+        if (event.key === "Escape") onClose();
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
+
+    const then = (fn) => (...args) => {
+      onClose();
+      fn(...args);
+    };
+
+    return h(
+      "div",
+      { className: "stk-search-panel" },
+      h(
+        "div",
+        { className: "stk-search-panel-head" },
+        h(
+          "button",
+          { className: "stk-search-back", onClick: onClose, "aria-label": "Close search" },
+          h(Icon, { name: "chevron", size: 18 })
+        ),
+        h("input", {
+          ref: inputRef,
+          type: "search",
+          className: "stk-search-input",
+          placeholder: "Search performers, folders, scenes",
+          value: query,
+          onChange: (event) => setQuery(event.currentTarget.value),
+        })
+      ),
+      h(
+        "div",
+        { className: "stk-search-panel-body" },
+        h(SearchResults, {
+          results,
+          roots,
+          compact: true,
+          onPickPerformer: then(onPickPerformer),
+          onPickFolder: then(onPickFolder),
+          onPickScene: then(onPickScene),
+        })
+      )
+    );
+  }
+
+  function SearchPage({ initialQuery, routeSeq, onPickScene, onPickPerformer, onPickFolder, onBack }) {
+    const [query, setQuery] = useState(() => initialQuery || "");
+    /* the term stays in the URL: every keystroke replaces the current history
+       entry, so Back leaves the search page instead of walking the typing */
+    useEffect(() => {
+      const term = query.trim();
+      goTo(term ? "search?q=" + encodeURIComponent(term) : "search", true);
+    }, [query]);
+    /* a route (cold load, or Back from a result) overwrites what was typed */
+    useEffect(() => {
+      if (!routeSeq) return;
+      setQuery(initialQuery || "");
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [routeSeq]);
+
+    const [results, roots] = useSearchResults(query);
 
     return h(
       "div",
@@ -13429,7 +13641,7 @@ void main() {
         h("input", {
           type: "search",
           autoFocus: true,
-          placeholder: "Search folders, scenes, performers, markers",
+          placeholder: "Search performers, folders, scenes",
           value: query,
           onChange: (event) => setQuery(event.currentTarget.value),
           className: "stk-search-input",
@@ -13449,107 +13661,13 @@ void main() {
             h(Icon, { name: "play", size: 18 })
           )
       ),
-      query.trim().length < 2
-        ? h("div", { className: "stk-state" }, h("p", null, "Type at least two characters."))
-        : results.busy
-        ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
-        : h(
-            "div",
-            null,
-            section(
-              "Folders",
-              results.folders.map((row) =>
-                h(
-                  "button",
-                  { key: "folder-" + row.folder, className: "stk-search-row", onClick: () => onPickFolder(row) },
-                  h("div", { className: "stk-search-thumb stk-search-thumb-round stk-search-thumb-folder" },
-                    h(Icon, { name: "folder", size: 18 })),
-                  h(
-                    "div",
-                    { className: "stk-search-body" },
-                    h("div", { className: "stk-account-name" }, row.name),
-                    h("div", { className: "stk-account-meta" }, row.folder)
-                  )
-                )
-              )
-            ),
-            section(
-              "Performers",
-              results.performers.map((performer) =>
-                h(
-                  "button",
-                  { key: performer.id, className: "stk-search-row", onClick: () => onPickPerformer(performer) },
-                  h("div", {
-                    className: "stk-search-thumb stk-search-thumb-round",
-                    style: { backgroundImage: `url("${rel(performer.image_path)}")` },
-                  }),
-                  h(
-                    "div",
-                    { className: "stk-search-body" },
-                    h("div", { className: "stk-account-name" }, performer.name),
-                    h("div", { className: "stk-account-meta" }, fmtCount(performer.scene_count) + " scenes")
-                  )
-                )
-              )
-            ),
-            section(
-              "Markers",
-              results.markers.map((marker) =>
-                h(
-                  "button",
-                  {
-                    key: marker.id,
-                    className: "stk-search-row",
-                    onClick: () => onPickScene(marker.scene && marker.scene.id, marker.seconds, marker.title),
-                  },
-                  h("div", {
-                    className: "stk-search-thumb",
-                    style: { backgroundImage: `url("${rel(marker.scene && marker.scene.paths && marker.scene.paths.screenshot)}")` },
-                  }),
-                  h(
-                    "div",
-                    { className: "stk-search-body" },
-                    h("div", { className: "stk-account-name" }, marker.title || "Marker"),
-                    h(
-                      "div",
-                      { className: "stk-account-meta" },
-                      [fmtTime(marker.seconds), (marker.scene && marker.scene.performers || []).map((row) => row.name).join(", ")]
-                        .filter(Boolean)
-                        .join(" · ")
-                    )
-                  )
-                )
-              )
-            ),
-            section(
-              "Scenes",
-              results.scenes.map((scene) =>
-                h(
-                  "button",
-                  { key: scene.id, className: "stk-search-row", onClick: () => onPickScene(scene.id, 0, scene.title) },
-                  h("div", {
-                    className: "stk-search-thumb",
-                    style: { backgroundImage: `url("${rel(scene.paths && scene.paths.screenshot)}")` },
-                  }),
-                  h(
-                    "div",
-                    { className: "stk-search-body" },
-                    h("div", { className: "stk-account-name" }, scene.title || ((scene.files[0] || {}).path || "").split("/").pop()),
-                    h(
-                      "div",
-                      { className: "stk-account-meta" },
-                      [(scene.performers || []).map((row) => row.name).join(", "), fmtTime((scene.files[0] || {}).duration || 0)]
-                        .filter(Boolean)
-                        .join(" · ")
-                    )
-                  )
-                )
-              )
-            ),
-            !results.performers.length && !results.markers.length && !results.scenes.length
-              ? h("div", { className: "stk-state" }, h("p", null, "Nothing matches “" + results.term + "”."))
-              : null
-          )
+      h(SearchResults, {
+        results,
+        roots,
+        onPickPerformer,
+        onPickFolder,
+        onPickScene,
+      })
     );
   }
 
@@ -18218,15 +18336,10 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       }
     });
     const railMin = desktop && !railPin && !isTablet();
-    /* the sidebar's own search box, the way TikTok's sits between the logo and
-       the first row: typing and submitting hands the term to the search page */
-    const [railSearch, setRailSearch] = useState("");
-    const railSearchRef = useRef(null);
-    function runRailSearch(term) {
-      const q = String(term || "").trim();
-      setTab("search");
-      goTo(q ? "search?q=" + encodeURIComponent(q) : "search");
-    }
+    /* the sidebar's search opens the panel beside the rail and shrinks the rail
+       to its icons, the way TikTok's does. Picking a result closes it again. */
+    const [railSearchOpen, setRailSearchOpen] = useState(false);
+    const railIcon = railMin || (desktop && railSearchOpen);
     /* The rail must offer everything the tab bar does, or switching shells loses a
        tab: it is built from the user's own nav slots, then the extra sections that
        only exist on a wide screen. Deduped, Feed always first. */
@@ -19808,7 +19921,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           (prefs.mono ? " stk-mono" : "") +
           (desktop ? " stk-desktop" : "") +
           (tablet ? " stk-tablet" : "") +
-          (railMin ? " stk-rail-min" : ""),
+          (railIcon ? " stk-rail-min" : "") +
+          (desktop && railSearchOpen ? " stk-search-open" : ""),
         ref: shellRef,
       },
       h(
@@ -19821,7 +19935,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           h(
             "aside",
             {
-              className: "stk-desk-rail" + (railMin ? " stk-min" : ""),
+              className: "stk-desk-rail" + (railIcon ? " stk-min" : ""),
             },
             h(
               "div",
@@ -19841,47 +19955,22 @@ function TagsPage({ onPick, onMarkers, onBack }) {
               )
             ),
             /* the search box sits where TikTok puts it: under the logo, above the
-               first row. Collapsed, it becomes the one icon that reopens the rail. */
+               first row. Collapsed, it is the one icon that reopens the rail. */
             h(
               "div",
-              { className: "stk-desk-search" + (railMin ? " stk-min" : "") },
-              railMin
-                ? h(
-                    "button",
-                    {
-                      type: "button",
-                      className: "stk-desk-searchic",
-                      title: "Search",
-                      "aria-label": "Search",
-                      onClick: () => {
-                        if (!railPin) toggleRailPin();
-                        window.setTimeout(() => {
-                          if (railSearchRef.current) railSearchRef.current.focus();
-                        }, 200);
-                      },
-                    },
-                    h(Icon, { name: "search", size: 18 })
-                  )
-                : h(
-                    "form",
-                    {
-                      className: "stk-desk-searchform",
-                      onSubmit: (event) => {
-                        event.preventDefault();
-                        runRailSearch(railSearch);
-                      },
-                    },
-                    h(Icon, { name: "search", size: 16 }),
-                    h("input", {
-                      ref: railSearchRef,
-                      className: "stk-desk-searchinput",
-                      type: "search",
-                      value: railSearch,
-                      placeholder: "Search",
-                      "aria-label": "Search",
-                      onChange: (event) => setRailSearch(event.target.value),
-                    })
-                  )
+              { className: "stk-desk-search" },
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "stk-desk-searchform stk-desk-searchbtn",
+                  title: "Search",
+                  "aria-label": "Search",
+                  onClick: () => setRailSearchOpen(true),
+                },
+                h(Icon, { name: "search", size: 16 }),
+                !railIcon && h("span", { className: "stk-desk-search-ph" }, "Search")
+              )
             ),
             railItems.map(([id, label, icon]) =>
               h(
@@ -19939,6 +20028,32 @@ function TagsPage({ onPick, onMarkers, onBack }) {
               h("span", { className: "stk-desk-copy" }, "© 2026 StashTok")
             )
           ),
+        desktop &&
+          railSearchOpen &&
+          h(SearchPanel, {
+            onClose: () => setRailSearchOpen(false),
+            onPickPerformer: openPerformer,
+            onPickFolder: (row) => {
+              if (!row || !row.folder) return;
+              setFolderView(Object.assign({ view: "list" }, row));
+              setTab("folder");
+              goTo("folder/" + encodeURIComponent(row.folder));
+            },
+            onPickScene: (sceneId, startAt, title) => {
+              if (!sceneId) return;
+              setPerformerFilter(null);
+              setActiveFeed({
+                id: "scene-" + sceneId,
+                name: title || "Scene",
+                type: "scene",
+                sceneId: String(sceneId),
+                startAt: startAt || 0,
+              });
+              setTab("home");
+              setRefreshKey((n) => n + 1);
+              goTo("scene/" + sceneId);
+            },
+          }),
         duo
           ? h(
               "div",

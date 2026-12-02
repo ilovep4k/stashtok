@@ -7441,6 +7441,10 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
    it, the destinations, then a rule and the copyright line. That one button
    shrinks the rail to icons and brings it back. */
 
+/* the rail's width is the width: padding inside it, not added to it, or the
+   pane offset and the search panel drift a few pixels off the rail's edge */
+.stk-desktop .stk-desk-rail { box-sizing: border-box; }
+
 .stk-desktop .stk-desk-rail {
   padding: 10px 8px 8px;
   gap: 2px;
@@ -7622,3 +7626,95 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   line-height: 1.3;
   color: rgba(255, 255, 255, .45);
 }
+/* ---------------- one search, everywhere -----------------------------------
+   Sidebar panel, dedicated page and the mobile tab draw the same rows: a 40px
+   thumb, performers first, then folders (one line, path only), markers and
+   scenes. Only the column around them changes. */
+
+.stk-search-thumb {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 8px;
+}
+.stk-search-thumb-round { border-radius: 50%; }
+.stk-search-thumb-folder { color: rgba(255, 255, 255, 0.55); }
+.stk-search-thumb-folder svg { width: 16px; height: 16px; }
+.stk-search-row { gap: 10px; padding: 6px 0; }
+.stk-sfw .stk-search-thumb { clip-path: inset(2px round 6px); }
+.stk-sfw .stk-search-thumb.stk-search-thumb-round { clip-path: circle(19px); }
+
+/* a folder is its path: the name and the path were saying the same thing */
+.stk-search-body-folder { min-width: 0; }
+.stk-search-path {
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+.stk-search-path:hover { color: #fff; }
+
+/* ---- the sidebar panel: the rail shrinks to icons, this opens beside it -- */
+.stk-desktop.stk-search-open .stk-fixed { padding-left: 424px; }
+
+.stk-search-panel {
+  box-sizing: border-box;
+  position: fixed;
+  left: 64px;
+  top: 0;
+  bottom: 0;
+  width: 360px;
+  z-index: 9099;
+  display: flex;
+  flex-direction: column;
+  background: #0a0a0a;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  animation: stk-panel-in 0.16s ease-out;
+}
+@keyframes stk-panel-in {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.stk-search-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 14px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.stk-search-panel-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 12px 14px 24px;
+  scrollbar-width: thin;
+}
+.stk-search-panel .stk-search-input { font-size: 14px; }
+.stk-search-section.stk-compact { margin-bottom: 14px; }
+.stk-search-section.stk-compact h4 { margin-bottom: 6px; }
+/* headings were falling back to the browser's serif face, whose ink starts a
+   hair left of its text origin and read as a clipped first letter */
+.stk-search-section h4 { font-family: inherit; }
+
+/* the rail's search pill, and the same control as a bare icon when collapsed */
+.stk-desk-searchbtn {
+  width: 100%;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+}
+.stk-desk-search-ph { color: #8f8f8f; }
+.stk-desk-searchbtn:hover { background: rgba(255, 255, 255, 0.12); }
+.stk-desk-rail.stk-min .stk-desk-searchbtn {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+.stk-desk-rail.stk-min .stk-desk-searchbtn:hover { background: rgba(255, 255, 255, 0.08); }
