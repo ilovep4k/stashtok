@@ -18215,6 +18215,15 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       }
     });
     const railMin = desktop && !railPin && !isTablet();
+    /* the sidebar's own search box, the way TikTok's sits between the logo and
+       the first row: typing and submitting hands the term to the search page */
+    const [railSearch, setRailSearch] = useState("");
+    const railSearchRef = useRef(null);
+    function runRailSearch(term) {
+      const q = String(term || "").trim();
+      setTab("search");
+      goTo(q ? "search?q=" + encodeURIComponent(q) : "search");
+    }
     /* The rail must offer everything the tab bar does, or switching shells loses a
        tab: it is built from the user's own nav slots, then the extra sections that
        only exist on a wide screen. Deduped, Feed always first. */
@@ -18224,7 +18233,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       return ids
         .filter((id) => (seen.has(id) ? false : (seen.add(id), true)))
         .map((id) => {
-          if (id === "feed") return ["feed", "Feed", "play"];
+          if (id === "feed") return ["feed", "For You", "play"];
           if (id === "search") return ["search", "Search", "search"];
           const opt = NAV_OPTIONS.find((entry) => entry.id === id);
           return [id, opt ? opt.label : id, opt ? opt.icon : "search"];
@@ -19820,13 +19829,56 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                 "button",
                 {
                   className: "stk-desk-pin" + (railPin ? " stk-on" : ""),
-                  title: railPin ? "Collapse the sidebar to icons" : "Keep the sidebar open",
-                  "aria-label": railPin ? "Collapse the sidebar" : "Pin the sidebar",
+                  title: railPin ? "Collapse the sidebar" : "Expand the sidebar",
+                  "aria-label": railPin ? "Collapse the sidebar" : "Expand the sidebar",
                   "aria-expanded": railPin ? "true" : "false",
                   onClick: toggleRailPin,
                 },
-                h(Icon, { name: "chevron", size: 14 })
+                h(Icon, { name: "menu", size: 18 })
               )
+            ),
+            /* the search box sits where TikTok puts it: under the logo, above the
+               first row. Collapsed, it becomes the one icon that reopens the rail. */
+            h(
+              "div",
+              { className: "stk-desk-search" + (railMin ? " stk-min" : "") },
+              railMin
+                ? h(
+                    "button",
+                    {
+                      type: "button",
+                      className: "stk-desk-searchic",
+                      title: "Search",
+                      "aria-label": "Search",
+                      onClick: () => {
+                        if (!railPin) toggleRailPin();
+                        window.setTimeout(() => {
+                          if (railSearchRef.current) railSearchRef.current.focus();
+                        }, 200);
+                      },
+                    },
+                    h(Icon, { name: "search", size: 18 })
+                  )
+                : h(
+                    "form",
+                    {
+                      className: "stk-desk-searchform",
+                      onSubmit: (event) => {
+                        event.preventDefault();
+                        runRailSearch(railSearch);
+                      },
+                    },
+                    h(Icon, { name: "search", size: 16 }),
+                    h("input", {
+                      ref: railSearchRef,
+                      className: "stk-desk-searchinput",
+                      type: "search",
+                      value: railSearch,
+                      placeholder: "Search",
+                      "aria-label": "Search",
+                      onChange: (event) => setRailSearch(event.target.value),
+                    })
+                  )
             ),
             railItems.map(([id, label, icon]) =>
               h(
@@ -19875,7 +19927,14 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                       : jobPercent(jobWatch.jobs[0]) + "%"
                   )
                 )
-              )
+              ),
+            /* TikTok closes its sidebar with a rule and the copyright line */
+            h(
+              "div",
+              { className: "stk-desk-foot" },
+              h("div", { className: "stk-desk-foot-rule" }),
+              h("span", { className: "stk-desk-copy" }, "© 2026 StashTok")
+            )
           ),
         duo
           ? h(

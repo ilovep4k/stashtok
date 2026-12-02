@@ -7435,3 +7435,126 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 }
 .stk-recent-chip.stk-on { border-color: #ff3b6b; color: #fff; }
 .stk-recent-chip:active { background: #202020; }
+
+/* ---------------- TikTok-shaped sidebar ------------------------------------
+   The rail reads like TikTok's: logo with a collapse button, a search box under
+   it, the destinations, then a rule and the copyright line. That one button
+   shrinks the rail to icons and brings it back. */
+
+.stk-desktop .stk-desk-rail {
+  padding: 10px 8px 8px;
+  gap: 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.stk-desktop .stk-desk-rail::-webkit-scrollbar { display: none; }
+
+.stk-desk-logo { min-height: 46px; padding: 0 6px 2px; gap: 10px; }
+.stk-desk-word {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  color: #fff;
+}
+.stk-desk-pin {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: transparent;
+  color: #d6d6d6;
+  cursor: pointer;
+}
+.stk-desk-pin:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.stk-desk-pin.stk-on { background: transparent; color: #fff; }
+.stk-desk-rail:not(.stk-min) .stk-desk-pin svg,
+.stk-desk-rail.stk-min .stk-desk-pin svg { transform: none; }
+
+/* the search box: a pill under the logo, exactly where TikTok puts it */
+.stk-desk-search { padding: 4px 2px 10px; }
+.stk-desk-searchform {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #8f8f8f;
+}
+.stk-desk-searchform:focus-within { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.stk-desk-searchform svg { flex: none; }
+.stk-desk-searchinput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+}
+.stk-desk-searchinput::placeholder { color: #8f8f8f; }
+.stk-desk-searchinput::-webkit-search-cancel-button { -webkit-appearance: none; }
+.stk-desk-searchic {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #d6d6d6;
+  cursor: pointer;
+}
+.stk-desk-searchic:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+
+/* rows: TikTok's weight and rhythm, not the icon-strip look it had */
+.stk-desk-link {
+  height: 44px;
+  padding: 0 8px;
+  gap: 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #f1f1f1;
+  font-size: 17px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.stk-desk-link:hover { background: rgba(255, 255, 255, 0.06); }
+.stk-desk-link.stk-on { background: rgba(255, 255, 255, 0.06); color: #fff; }
+.stk-desk-link.stk-on svg { color: #ff2d55; }
+.stk-desk-link svg { opacity: 0.92; }
+
+/* the rule and the copyright line, pinned to the bottom */
+.stk-desk-foot { margin-top: auto; padding: 12px 8px 4px; }
+.stk-desk-foot-rule {
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  margin-bottom: 10px;
+}
+.stk-desk-copy { display: block; font-size: 12px; color: #7c7c7c; }
+
+/* collapsed: the header is just the button, centred, no mark, no word */
+.stk-desktop.stk-rail-min .stk-desk-logo {
+  flex-direction: row;
+  justify-content: center;
+  padding: 0 0 2px;
+  gap: 0;
+}
+.stk-desktop.stk-rail-min .stk-desk-mark { display: none; }
+.stk-desktop.stk-rail-min .stk-desk-pin {
+  position: static;
+  margin: 0 auto;
+}
+.stk-rail-min .stk-desk-search { padding: 4px 0 8px; }
+.stk-desktop.stk-rail-min .stk-desk-link {
+  height: 44px;
+  padding: 0;
+  gap: 0;
+}
+.stk-rail-min .stk-desk-foot { padding: 12px 0 4px; }
+.stk-rail-min .stk-desk-copy { display: none; }
