@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.1 - 2026-12-02
+
+- **Right-click on the feed is the delete flag now.** The menu carries
+  **Mark for Delete** first and **Add marker** second, opens exactly at the
+  pointer (it was portalled to `<body>`; as a fixed child of the video pane the
+  desktop sidebar shifted it ~300 px right) and closes on a click anywhere
+  outside it or on Escape. The click-away needed a capture-phase listener: the
+  stage stops pointer events before a backdrop child can see them.
+- **The Feed button has a second act.** First click goes to the feed as it was;
+  the next one re-queries it — new order, new performers — behind a
+  "Refreshing feed…" pill, and the nav item says **Refresh feed** on hover from
+  then on (on a phone the glyph itself swaps to a refresh icon for five seconds,
+  because there is no hover).
+- **Discover's header is a search box**, not "see all performers", and the
+  hashtags took over the KPI strip: the same boxes the scene and performer
+  counts sat in, one tag each with its count underneath. The
+  Scenes/Performers/Studios/Galleries row is gone.
+- **Row headers are 16 px semibold** against the 20 px/800 page title.
+- **Performers is a dashboard now**, shaped like Discover: For You, Recently
+  updated, Favorites, 10+ scenes, One-hit wonders — 14 each. No wall of hundreds
+  of names; the full grid only appears as the answer to a search.
+- **A performer with no picture gets a photo button on hover** (top-right of the
+  card) that opens a sheet of her Stash images plus her scene covers; one tap
+  sets the portrait. "No picture" means Stash's `?default=true` silhouette —
+  394 of the 3436 performers on wario, not an empty `image_path`.
+- **Searches remember the names you opened**, as chips above the results.
+- The shell route normalises to `/stashtok/#/performers` instead of
+  `/stashtok#/performers`.
+- **A page reload re-rolls For You.** The feed pages through a cached pool of
+  400 random ids (that is why a swipe costs nothing), and the resume point put
+  you back on the clip you left. Reloading now bumps the pool epoch and drops
+  that resume, so CMD-R means a new list — at the cost of one random query,
+  ~50 ms on 158k scenes, the same for 8 rows as for 400.
+
 ## 0.2.0 - 2026-12-02
 
 First tagged release. The version restarts here at 0.2.0 (see

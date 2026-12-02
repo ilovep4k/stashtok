@@ -7259,3 +7259,179 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 }
 .stk-xdupes:hover { background: rgba(255, 255, 255, .12); }
 .stk-xdupes svg { flex: 0 0 auto; opacity: .8; }
+
+/* ---------- discover header, tag boxes, photo picker ------------------ */
+
+/* the top-right of the page header: a compact search box, not a button */
+.stk-page-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 260px;
+  min-width: 120px;
+}
+.stk-page-search svg {
+  position: absolute;
+  left: 11px;
+  color: rgba(255, 255, 255, .45);
+  pointer-events: none;
+}
+.stk-page-search .stk-field {
+  margin: 0;
+  padding-left: 32px;
+  height: 34px;
+  font-size: 13px;
+}
+
+/* hashtags in the KPI boxes the scene/performer counts used to sit in */
+.stk-tagboxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+.stk-tagbox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #141414;
+  border: 1px solid #232323;
+  text-align: left;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.stk-tagbox b {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-tagbox span { font-size: 11px; color: #8a8a8a; letter-spacing: .02em; }
+.stk-tagbox:active { background: #1a1a1a; }
+
+/* row headers: 20% down from the page title, semibold rather than black */
+.stk-row-h,
+.stk-disc-h {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  color: #f2f2f2;
+}
+.stk-row-h { margin: 0 0 8px; }
+.stk-row { margin-bottom: 18px; }
+
+/* a performer with no photo: the button lives on the card, shows on hover
+   (and always on touch, where there is no hover to show it) */
+.stk-card-wrap { position: relative; flex: 0 0 auto; width: 92px; }
+.stk-card-fix {
+  position: absolute;
+  top: 4px;
+  right: 0;
+  display: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, .66);
+  border: 1px solid rgba(255, 255, 255, .3);
+  color: #fff;
+  cursor: pointer;
+  z-index: 2;
+}
+.stk-card-wrap:hover .stk-card-fix,
+.stk-card-fix:focus-visible { display: grid; }
+@media (hover: none) { .stk-card-fix { display: grid; } }
+
+/* the photo picker: a sheet of faces, one tap to set the portrait */
+.stk-photo-sheet { max-height: 82vh; display: flex; flex-direction: column; }
+.stk-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0 8px;
+}
+.stk-photo-tile {
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1a1a1a;
+  aspect-ratio: 3 / 4;
+  cursor: pointer;
+}
+.stk-photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stk-photo-tile.stk-busy { opacity: .45; }
+.stk-ctx-menu .stk-ctx-danger { color: #ff6b6b; }
+.stk-err { color: #ff8a8a; }
+
+/* "Refreshing feed…" — the notice for the Feed button's second click */
+.stk-refresh-pill {
+  position: absolute;
+  left: 50%;
+  top: 64px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(16, 16, 18, .92);
+  border: 1px solid rgba(255, 255, 255, .14);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  z-index: 30;
+  pointer-events: none;
+  animation: stk-pill-in .18s ease-out;
+}
+.stk-refresh-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff3b6b;
+  animation: stk-pill-pulse 1s ease-in-out infinite;
+}
+@keyframes stk-pill-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes stk-pill-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+
+/* recently searched performers: chips above the results */
+.stk-recent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0 10px;
+}
+.stk-recent::-webkit-scrollbar { display: none; }
+.stk-recent-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .42);
+  margin-right: 2px;
+}
+.stk-recent-chip {
+  flex: 0 0 auto;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #2a2a2a;
+  background: #171717;
+  color: #e9e9e9;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.stk-recent-chip.stk-on { border-color: #ff3b6b; color: #fff; }
+.stk-recent-chip:active { background: #202020; }

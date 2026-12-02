@@ -39,6 +39,24 @@
   const PLUGIN_ID = "stashtok";
   const ROUTE = "/stashtok";
   const LEGACY_ROUTES = ["/stash-tok", "/plugin/stashTok"];
+
+  /* Stash mounts this plugin at /stashtok and leaves the address without a
+     trailing slash, so the app's own routes read as /stashtok#/performers —
+     a fragment on a file called "stashtok". The slash belongs before the
+     hash. One replaceState at boot, before any navigation writes a fragment:
+     the router matches the slashed path, and doing it later would juggle the
+     URL under a mounted view. */
+  (function normaliseShellPath() {
+    try {
+      const here = window.location;
+      if (here.pathname.endsWith("/")) return;
+      if (/\.[a-z0-9]+$/i.test(here.pathname)) return; // a real file, not a route
+      if (!/\/stashtok$/i.test(here.pathname)) return; // only our own route
+      window.history.replaceState(here.state, "", here.pathname + "/" + here.search + here.hash);
+    } catch (err) {
+      /* a browser that refuses it keeps the old address */
+    }
+  })();
   const FEEDS_KEY = "stashTok.feeds.v1";
   /* the channel title card is set just before a feed switch remounts FeedView */
   let PENDING_CARD = null;
@@ -189,13 +207,40 @@
     );
   }
 
-  function PerformerCard({ performer, onOpen }) {
+  function PerformerCard({ performer, onOpen, onFixImage }) {
+    /* Stash answers every performer with an image_path; the ones with no
+       picture of their own get the silhouette served as ?default=true, so
+       that flag — not an empty path — is what "no photo" looks like */
+    const hasImage = !!performer.image_path && !/[?&]default=true/.test(String(performer.image_path));
     return h(
-      "button",
-      { className: "stk-card stk-card-person", onClick: () => onOpen(performer) },
-      h("span", { className: "stk-card-img stk-card-round" }, h(Thumb, { src: rel(performer.image_path) })),
-      h("span", { className: "stk-card-title" }, performer.name),
-      h("span", { className: "stk-card-sub" }, fmtCount(performer.scene_count) + " scenes")
+      "div",
+      { className: "stk-card-wrap" },
+      h(
+        "button",
+        { className: "stk-card stk-card-person", onClick: () => onOpen(performer) },
+        h("span", { className: "stk-card-img stk-card-round" }, h(Thumb, { src: rel(performer.image_path) })),
+        h("span", { className: "stk-card-title" }, performer.name),
+        h("span", { className: "stk-card-sub" }, fmtCount(performer.scene_count) + " scenes")
+      ),
+      /* a performer with no picture gets a little photo button on hover: the
+         library is full of them and the only way to fix one was to leave the
+         app for Stash's edit form */
+      !hasImage &&
+        onFixImage &&
+        h(
+          "button",
+          {
+            type: "button",
+            className: "stk-card-fix",
+            title: "Choose a photo",
+            "aria-label": "Choose a photo for " + performer.name,
+            onClick: (event) => {
+              event.stopPropagation();
+              onFixImage(performer);
+            },
+          },
+          h(Icon, { name: "image", size: 14 })
+        )
     );
   }
 
@@ -3568,7 +3613,7 @@ void main() {
     );
   }
 
-  function FeedView({ prefs, spec, cfg, refreshKey, onBack, onSearch, onSettings, onMenu, onOpenPerformer, onOpenTag, onDeriveFeed, onEditFeed, onOpenFolder, onOpenFolderProfile, feeds, onSwitchFeed, onNewFeed, onManageFeeds, onDuo, duo, desktop }) {
+  function FeedView({ prefs, spec, cfg, refreshKey, onBack, onSearch, onSettings, onMenu, onOpenPerformer, onOpenTag, onDeriveFeed, onEditFeed, onOpenFolder, onOpenFolderProfile, feeds, onSwitchFeed, onNewFeed, onManageFeeds, onDuo, duo, desktop, refreshing }) {
     const sfw = !!cfg.sfw;
     /* the chip vocabulary, in the order Settings → Customize StashTok puts it.
        Memoised on the config object: these feed callbacks, and a fresh array on
@@ -3773,6 +3818,21 @@ void main() {
     const markerUndoTimer = useRef(0);
     const markerDialogRef = useDialog(markerAt != null, () => setMarkerAt(null));
     const [ctxMenu, setCtxMenu] = useState(null); // {x, y, at}
+
+    /* a press anywhere outside the menu closes it. Capture phase and on the
+       document, because the stage stops pointer events from bubbling — a
+       backdrop child never saw the click, which is why the menu used to sit
+       there until you right-clicked again. */
+    useEffect(() => {
+      if (!ctxMenu) return undefined;
+      const onDown = (event) => {
+        const target = event.target;
+        if (target && target.closest && target.closest(".stk-ctx-menu")) return;
+        setCtxMenu(null);
+      };
+      document.addEventListener("pointerdown", onDown, true);
+      return () => document.removeEventListener("pointerdown", onDown, true);
+    }, [ctxMenu]);
     const [press, setPress] = useState(null); // {x,y} pip while a long press builds
     const [quick, setQuick] = useState(null); // {x,y} quick menu anchored at the thumb
     /* "Clear Display" hides every overlay for this clip; gestures keep working */
@@ -5806,8 +5866,9 @@ void main() {
           openHandle();
         } else if (key === "Backspace" || key === "Escape") {
           event.preventDefault();
-          /* escape peels one layer first: sheet, quick menu, then back */
-          if (sheet) setSheet(null);
+          /* escape peels one layer first: menu, sheet, quick menu, then back */
+          if (ctxMenu) setCtxMenu(null);
+          else if (sheet) setSheet(null);
           else if (quick) setQuick(null);
           else if (fullscreen && key === "Escape") exitFullscreen();
           else if (onBack) onBack();
@@ -5883,7 +5944,7 @@ void main() {
       }
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [desktop, goNext, goPrev, toggleHeart, flagCurrent, vrMode, sheet, quick, items, refreshFeed, onSearch, onBack,
+    }, [desktop, goNext, goPrev, toggleHeart, flagCurrent, vrMode, sheet, quick, items, refreshFeed, onSearch, onBack, ctxMenu,
       fullscreen, exitFullscreen, openMarkerSheet, openTagSheet, tagOpen]);
 
     /* ---- scrubber sprites -----------------------------------------
@@ -6992,7 +7053,7 @@ void main() {
           error
             ? h("div", { className: "stk-state" }, h("p", null, error))
             : loading
-            ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }), h("p", null, "Loading feed…"))
+            ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }), h("p", null, refreshing ? "Refreshing feed…" : "Loading feed…"))
             : h(
                 "div",
                 { className: "stk-state" },
@@ -7186,6 +7247,18 @@ void main() {
             style: { backgroundImage: `url("${rel(scene.paths && scene.paths.screenshot)}")` },
           }),
         h("div", { className: "stk-scan" }),
+
+        /* the Feed button's second click remounts this whole view; the empty
+           state only covers the first paint, because page one usually lands
+           before the spinner is ever seen — so say it here as well */
+        refreshing &&
+          item &&
+          h(
+            "div",
+            { className: "stk-refresh-pill", "aria-live": "polite" },
+            h("span", { className: "stk-refresh-dot", "aria-hidden": "true" }),
+            "Refreshing feed…"
+          ),
 
         /* a spinner while the clip is still fetching. Not over a sheet: the
            video is paused behind it and the sheet is what has the eye. After a
@@ -8137,36 +8210,70 @@ void main() {
         /* the pinch-zoom readout ("1.5x" / "2x") used to sit here; the user read it
            as a leftover speed control and asked for it to go */
 
-        /* right-click on the video: one row, because "add marker here" is the
-           only thing the stage has to say about the frame under the cursor */
+        /* right-click on the video: the two things the stage has to say about
+           the frame under the cursor. Portalled to <body>: a fixed child of
+           the video pane is positioned against that pane — on desktop the
+           sidebar shifts every coordinate by its width, which is why the menu
+           landed ~300 px right of the pointer and a click outside never
+           reached its backdrop. */
         ctxMenu &&
           h(
-            "div",
-            {
-              className: "stk-ctx-backdrop",
-              style: { position: "fixed", inset: 0, zIndex: 61 },
-              onClick: () => setCtxMenu(null),
-              onContextMenu: (event) => {
-                event.preventDefault();
-                setCtxMenu(null);
-              },
-            },
+            Portal,
+            null,
             h(
               "div",
               {
-                className: "stk-ctx-menu",
-                style: {
-                  left: Math.max(8, Math.min(ctxMenu.x, (window.innerWidth || 360) - 216)) + "px",
-                  top: Math.max(8, Math.min(ctxMenu.y, (window.innerHeight || 640) - 64)) + "px",
+                className: "stk-ctx-backdrop",
+                style: { position: "fixed", inset: 0, zIndex: 61 },
+                /* pointerdown, not click: the stage swallows the click that
+                   follows a press on the video, so a click handler here never
+                   fired and the menu stayed open */
+                onPointerDown: (event) => {
+                  event.preventDefault();
+                  setCtxMenu(null);
                 },
-                onClick: (event) => event.stopPropagation(),
+                onContextMenu: (event) => {
+                  event.preventDefault();
+                  setCtxMenu(null);
+                },
               },
               h(
-                "button",
-                { type: "button", onClick: () => openMarkerSheet(ctxMenu.at) },
-                h(Icon, { name: "chapter", size: 16 }),
-                "Add marker",
-                h("span", null, fmtTime(ctxMenu.at))
+                "div",
+                {
+                  className: "stk-ctx-menu",
+                  style: {
+                    left: Math.max(8, Math.min(ctxMenu.x, (window.innerWidth || 360) - 216)) + "px",
+                    top: Math.max(8, Math.min(ctxMenu.y, (window.innerHeight || 640) - 116)) + "px",
+                  },
+                  onClick: (event) => event.stopPropagation(),
+                },
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-ctx-danger",
+                    onClick: () => {
+                      setCtxMenu(null);
+                      flagCurrent();
+                    },
+                  },
+                  h(Icon, { name: "flag", size: 16 }),
+                  "Mark for Delete"
+                ),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    onClick: () => {
+                      const at = ctxMenu.at;
+                      setCtxMenu(null);
+                      openMarkerSheet(at);
+                    },
+                  },
+                  h(Icon, { name: "chapter", size: 16 }),
+                  "Add marker",
+                  h("span", null, fmtTime(ctxMenu.at))
+                )
               )
             )
           ),
@@ -8839,13 +8946,15 @@ void main() {
     );
   }
 
-  function NavButton({ active, icon, label, onClick, onLongPress, dot }) {
+  function NavButton({ active, icon, label, onClick, onLongPress, dot, title }) {
     const timer = useRef(0);
     const fired = useRef(false);
     return h(
       "button",
       {
         className: active ? "stk-active" : "",
+        title: title,
+        "aria-label": title || label,
         onPointerDown: () => {
           if (!onLongPress) return;
           fired.current = false;
@@ -12352,6 +12461,130 @@ void main() {
   /* One page for both faces of creativity:
      /performers — the searchable, sortable grid of creators (a profile at
      /performers/<name>);  /discover — the dashboard of picks and shelves. */
+  /* ---- choosing a performer's photo ---------------------------------- *
+     Stash keeps the picture as bytes on the performer record (image_path only
+     points at them), so a picked image has to be read back and posted as a
+     data URL. It goes through a canvas first: a 1080p screenshot is megabytes
+     as a data URL, and a portrait only needs ~1400 px. */
+  function PerformerPhotoPicker({ performer, onClose, onPicked }) {
+    const [shots, setShots] = useState(null);
+    const [busy, setBusy] = useState("");
+    const [error, setError] = useState("");
+    useEffect(() => {
+      let alive = true;
+      Promise.all([
+        gql(
+          `query StashTokPhotoImages($id: ID!) {
+             findImages(
+               image_filter: { performers: { value: [$id], modifier: INCLUDES } },
+               filter: { per_page: 40, sort: "created_at", direction: DESC }
+             ) { images { id paths { thumbnail image } } }
+           }`,
+          { id: performer.id }
+        ).catch(() => null),
+        gql(
+          `query StashTokPhotoScenes($id: ID!) {
+             findScenes(
+               scene_filter: { performers: { value: [$id], modifier: INCLUDES } },
+               filter: { per_page: 40, sort: "created_at", direction: DESC }
+             ) { scenes { id paths { screenshot } } }
+           }`,
+          { id: performer.id }
+        ).catch(() => null),
+      ]).then(([images, scenes]) => {
+        if (!alive) return;
+        const out = [];
+        (((images || {}).findImages || {}).images || []).forEach((image) => {
+          const paths = image.paths || {};
+          if (paths.image || paths.thumbnail) {
+            out.push({ key: "i" + image.id, thumb: paths.thumbnail || paths.image, full: paths.image || paths.thumbnail, kind: "image" });
+          }
+        });
+        (((scenes || {}).findScenes || {}).scenes || []).forEach((scene) => {
+          const shot = scene.paths && scene.paths.screenshot;
+          if (shot) out.push({ key: "s" + scene.id, thumb: shot, full: shot, kind: "scene" });
+        });
+        setShots(out);
+      });
+      return () => {
+        alive = false;
+      };
+    }, [performer.id]);
+
+    async function choose(entry) {
+      if (busy) return;
+      setBusy(entry.key);
+      setError("");
+      try {
+        const res = await fetch(rel(entry.full), { credentials: "same-origin" });
+        if (!res.ok) throw new Error("could not read that image");
+        const bitmap = await createImageBitmap(await res.blob());
+        const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("no canvas");
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        if (bitmap.close) bitmap.close();
+        const image = canvas.toDataURL("image/jpeg", 0.86);
+        const data = await gql(
+          `mutation StashTokPickPhoto($id: ID!, $image: String!) {
+             performerUpdate(input: { id: $id, image: $image }) { id image_path }
+           }`,
+          { id: performer.id, image }
+        );
+        buzz(12);
+        onPicked(performer.id, (data && data.performerUpdate && data.performerUpdate.image_path) || "");
+        onClose();
+      } catch (err) {
+        setError("Could not set that photo: " + (err.message || "Stash refused it"));
+      }
+      setBusy("");
+    }
+
+    return h(
+      Portal,
+      null,
+      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
+      h(
+        "div",
+        { className: "stk-sheet stk-photo-sheet", onClick: (event) => event.stopPropagation() },
+        h(
+          "h3",
+          null,
+          h("span", null, "Photo for " + performer.name),
+          h("button", { className: "stk-btn", onClick: onClose, "aria-label": "Close" }, h(Icon, { name: "x", size: 16 }))
+        ),
+        error && h("p", { className: "stk-sub stk-err" }, error),
+        shots === null
+          ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
+          : shots.length === 0
+          ? h("div", { className: "stk-state" }, h("p", null, "No images or scene covers for her yet."))
+          : h(
+              "div",
+              { className: "stk-photo-grid" },
+              shots.map((entry) =>
+                h(
+                  "button",
+                  {
+                    key: entry.key,
+                    type: "button",
+                    className: "stk-photo-tile" + (busy === entry.key ? " stk-busy" : ""),
+                    title: entry.kind === "scene" ? "Scene cover" : "Image",
+                    onClick: () => choose(entry),
+                  },
+                  h("img", { src: rel(entry.thumb), alt: "", loading: "lazy" })
+                )
+              )
+            ),
+        h("p", { className: "stk-sub" }, "Pick a face crop from her images first; scene covers follow.")
+      )
+    );
+  }
+
   function PerformersPage({ onPick, onBack, onOpenTag, initialPerformer, prefs, onProfileOpen, view, onSeeAll, favoritesOnly, onMenu }) {
     const isDiscover = view === "discover";
     /* the floating settings button sits on top of the profile's own buttons */
@@ -12360,6 +12593,48 @@ void main() {
     const [sort, setSort] = useState(() => readSortPref("stashTok.performerListSort", "updated_at"));
     const [sortOpen, setSortOpen] = useState(false);
     const [selected, setSelected] = useState(initialPerformer || null);
+    /* a photo chosen in the picker, kept per id so the card repaints without
+       refetching the whole dashboard */
+    const [photoPatches, setPhotoPatches] = useState({});
+    const [photoFor, setPhotoFor] = useState(null);
+
+    /* recently searched-for names: the Performers page is opened to type a
+       name, and the last few are almost always the next thing you want */
+    const [recent, setRecent] = useState(() => {
+      try {
+        return JSON.parse(window.localStorage.getItem("stashTok.perfSearches.v1") || "[]");
+      } catch (err) {
+        return [];
+      }
+    });
+    function rememberSearch(name) {
+      if (!name) return;
+      setRecent((prev) => {
+        const next = [name].concat(prev.filter((entry) => entry !== name)).slice(0, 8);
+        try {
+          window.localStorage.setItem("stashTok.perfSearches.v1", JSON.stringify(next));
+        } catch (err) {
+          /* storage full or blocked: the list just does not persist */
+        }
+        return next;
+      });
+    }
+
+    function personCard(performer, key) {
+      const patched = photoPatches[performer.id]
+        ? Object.assign({}, performer, { image_path: photoPatches[performer.id] })
+        : performer;
+      return h(PerformerCard, {
+        key,
+        performer: patched,
+        onOpen: (item) => {
+          if (query) rememberSearch(item.name);
+          if (onPick) onPick(item);
+          else setSelected(item);
+        },
+        onFixImage: setPhotoFor,
+      });
+    }
     /* 200 cards at once stalls a big desktop viewport: render a slice, grow on scroll */
     const [shown, setShown] = useState(60);
     useEffect(() => {
@@ -12486,8 +12761,43 @@ void main() {
       };
     }, [query]);
 
+    /* the Performers page is a dashboard now, shaped like Discover's: one
+       document, one round trip, a row per way of looking at the library */
+    const [perfDash, setPerfDash] = useState(null);
     useEffect(() => {
-      if (isDiscover) return undefined;
+      if (isDiscover || query || favoritesOnly) return undefined;
+      let alive = true;
+      gql(
+        `query StashTokPerformerDash {
+           forYou: findPerformers(filter: { per_page: 14, sort: "random" }) {
+             performers { id name image_path scene_count } }
+           updated: findPerformers(filter: { per_page: 14, sort: "updated_at", direction: DESC }) {
+             performers { id name image_path scene_count } }
+           favorites: findPerformers(
+             performer_filter: { filter_favorites: true },
+             filter: { per_page: 14, sort: "updated_at", direction: DESC }
+           ) { performers { id name image_path scene_count } }
+           mostScenes: findPerformers(
+             performer_filter: { scene_count: { value: 10, modifier: GREATER_THAN } },
+             filter: { per_page: 14, sort: "scenes_count", direction: DESC }
+           ) { performers { id name image_path scene_count } }
+           oneHit: findPerformers(
+             performer_filter: { scene_count: { value: 1, modifier: EQUALS } },
+             filter: { per_page: 14, sort: "updated_at", direction: DESC }
+           ) { performers { id name image_path scene_count } }
+         }`
+      )
+        .then((data) => alive && setPerfDash(data))
+        .catch(() => alive && setPerfDash({}));
+      return () => {
+        alive = false;
+      };
+    }, [isDiscover, query, favoritesOnly]);
+
+    useEffect(() => {
+      /* the plain list is the answer to a search (or the favorites scope) —
+         it is never a wall of hundreds of names */
+      if (!query && !favoritesOnly) return undefined;
       let alive = true;
       /* "Favorites first" is an ordering, not a Stash sort: there is no favorite
          sort key, so the server answers by recency and the hearts float up. */
@@ -12553,32 +12863,46 @@ void main() {
       h(
       "div",
       { className: "stk-page", onContextMenu: (event) => event.preventDefault() },
+      photoFor &&
+        h(PerformerPhotoPicker, {
+          performer: photoFor,
+          onClose: () => setPhotoFor(null),
+          onPicked: (id, path) => setPhotoPatches((prev) => Object.assign({}, prev, { [id]: path })),
+        }),
       h("div", { className: "stk-page-head" },
-        h("span", { className: "stk-page-title stk-page-title-lg" }, isDiscover ? "Discover" : "Performers")
-      ),
-      isDiscover &&
-        onSeeAll &&
+        h("span", { className: "stk-page-title stk-page-title-lg" }, isDiscover ? "Discover" : "Performers"),
+        /* the top-right corner is a search box on both pages: Discover to
+           wander, Performers to type a name you already have in mind */
         h(
-          "button",
-          { className: "stk-btn stk-seeall", onClick: onSeeAll },
-          "See all performers",
-          h(Icon, { name: "chevron", size: 15 })
-        ),
-      !isDiscover &&
-        h("div", { className: "stk-perf-tools" },
+          "div",
+          { className: "stk-page-search" },
+          h(Icon, { name: "search", size: 15 }),
           h("input", {
             type: "search",
             className: "stk-field",
-            placeholder: "Search creators",
+            placeholder: isDiscover ? "Search creators" : "Find a performer",
             value: query,
             onChange: (event) => setQuery(event.currentTarget.value),
-          }),
-          h("button", {
-            type: "button",
-            className: "stk-sort-btn",
-            "aria-expanded": !!sortOpen,
-            onClick: () => setSortOpen(!sortOpen),
-          }, sortLabel, h(Icon, { name: "chevronDown", size: 13 }))
+          })
+        )
+      ),
+      /* the hashtags are the KPI strip now: the same boxes the scene and
+         performer counts sat in, one tag each, its count underneath */
+      isDiscover &&
+        !query &&
+        topTags &&
+        topTags.length > 0 &&
+        h(
+          "div",
+          { className: "stk-tagboxes" },
+          topTags.slice(0, 8).map((tag) =>
+            h(
+              "button",
+              { key: tag.id, className: "stk-tagbox", onClick: () => onOpenTag && onOpenTag(tag) },
+              h("b", null, "#" + tag.name),
+              h("span", null, fmtCount(tag.scene_count))
+            )
+          )
         ),
       isDiscover &&
         !query &&
@@ -12609,40 +12933,53 @@ void main() {
             )
           )
         ),
-      isDiscover &&
+      /* Performers is a dashboard too — the same shape as Discover, one row
+         per way of looking. "For You" sits first because it is the page you
+         land on when you have nobody in mind. */
+      !isDiscover &&
         !query &&
-        topTags &&
-        topTags.length > 0 &&
+        !favoritesOnly &&
+        perfDash &&
         h(
           React.Fragment,
           null,
-          h("h4", { className: "stk-disc-h" }, "Hashtags we think you'll like"),
-          h(
-            "div",
-            { className: "stk-disc-chips" },
-            topTags.map((tag) =>
-              h(
-                "button",
-                { key: tag.id, className: "stk-chip", onClick: () => onOpenTag && onOpenTag(tag) },
-                "#" + tag.name,
-                h("small", null, fmtCount(tag.scene_count))
-              )
-            )
-          )
+          h(DashRow, { title: "For You" },
+            ((perfDash.forYou || {}).performers || []).map((p) => personCard(p, "fy" + p.id))),
+          h(DashRow, { title: "Recently updated" },
+            ((perfDash.updated || {}).performers || []).map((p) => personCard(p, "up" + p.id))),
+          h(DashRow, { title: "Favorites" },
+            ((perfDash.favorites || {}).performers || []).map((p) => personCard(p, "fv" + p.id))),
+          h(DashRow, { title: "10+ scenes" },
+            ((perfDash.mostScenes || {}).performers || []).map((p) => personCard(p, "ms" + p.id))),
+          h(DashRow, { title: "One-hit wonders" },
+            ((perfDash.oneHit || {}).performers || []).map((p) => personCard(p, "oh" + p.id)))
         ),
-      isDiscover &&
+      !isDiscover &&
         !query &&
-        dash &&
+        !favoritesOnly &&
+        perfDash === null &&
+        h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" })),
+      /* a search is a chat with the library: what you looked for last time is
+         the fastest way back in */
+      !isDiscover &&
+        !!query &&
+        recent.length > 0 &&
         h(
           "div",
-          { className: "stk-stats" },
-          [["Scenes", dash.sceneCount], ["Performers", dash.performerCount],
-           ["Studios", dash.studioCount], ["Galleries", dash.galleryCount]]
-            .map(([label, result]) => [label, result && result.count])
-            .filter((entry) => entry[1] > 0)
-            .map(([label, total]) =>
-              h("div", { key: label, className: "stk-stat" }, h("b", null, fmtCount(total)), h("span", null, label))
+          { className: "stk-recent" },
+          h("span", { className: "stk-recent-label" }, "Recent"),
+          recent.map((name) =>
+            h(
+              "button",
+              {
+                key: name,
+                type: "button",
+                className: "stk-recent-chip" + (name === query ? " stk-on" : ""),
+                onClick: () => setQuery(name),
+              },
+              name
             )
+          )
         ),
       isDiscover &&
         !query &&
@@ -12663,20 +13000,11 @@ void main() {
             ((dash.scenesRandom || {}).scenes || []).map((scene) =>
               h(SceneCard, { key: "r" + scene.id, scene, onOpen: (item) => goTo("scene/" + item.id) }))),
           h(DashRow, { title: "Performers - New" },
-            ((dash.performersNew || {}).performers || []).map((performer) =>
-              h(PerformerCard, { key: "pn" + performer.id, performer, onOpen: (item) => {
-                if (onPick) onPick(item); else setSelected(item);
-              } }))),
+            ((dash.performersNew || {}).performers || []).map((performer) => personCard(performer, "pn" + performer.id))),
           h(DashRow, { title: "Performers - Top" },
-            ((dash.performersTop || {}).performers || []).map((performer) =>
-              h(PerformerCard, { key: "pt" + performer.id, performer, onOpen: (item) => {
-                if (onPick) onPick(item); else setSelected(item);
-              } }))),
+            ((dash.performersTop || {}).performers || []).map((performer) => personCard(performer, "pt" + performer.id))),
           h(DashRow, { title: "Performers - Rating" },
-            ((dash.performersRated || {}).performers || []).map((performer) =>
-              h(PerformerCard, { key: "pr" + performer.id, performer, onOpen: (item) => {
-                if (onPick) onPick(item); else setSelected(item);
-              } }))),
+            ((dash.performersRated || {}).performers || []).map((performer) => personCard(performer, "pr" + performer.id))),
           h(DashRow, { title: "Galleries - New" },
             ((dash.galleriesNew || {}).galleries || []).map((gallery) =>
               h(GalleryCard, { key: "gn" + gallery.id, gallery, onOpen: (item) => window.open(rel("/gallery/" + item.id), "_blank") }))),
@@ -12684,35 +13012,10 @@ void main() {
             ((dash.galleriesUpdated || {}).galleries || []).map((gallery) =>
               h(GalleryCard, { key: "gu" + gallery.id, gallery, onOpen: (item) => window.open(rel("/gallery/" + item.id), "_blank") })))
         ),
-      !isDiscover &&
+      (!!query || favoritesOnly) &&
         rows &&
         h("p", { className: "stk-sub" }, rows.length + " creators"),
-      !isDiscover &&
-        sortOpen &&
-        h(
-          "div",
-          { className: "stk-sort-menu" },
-          SORTS.map(([key, label]) =>
-            h(
-              "button",
-              {
-                key,
-                className: key === sort ? "stk-sort-on" : "",
-                onClick: () => {
-                  setSort(key);
-                  try {
-                    window.localStorage.setItem("stashTok.perfSort", key);
-                  } catch (e) {
-                    /* ignore */
-                  }
-                  setSortOpen(false);
-                },
-              },
-              label
-            )
-          )
-        ),
-      !isDiscover &&
+      (!!query || favoritesOnly) &&
         (!rows
         ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
         : rows.length === 0
@@ -12731,6 +13034,7 @@ void main() {
                       holdFired.current = false;
                       return;
                     }
+                    if (query) rememberSearch(performer.name);
                     goTo("performers/" + encodeURIComponent(performer.name));
                     setSelected(performer);
                   },
@@ -18015,6 +18319,28 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     const opsBadge = jobWatch.unseen.length > 0;
 
     const [refreshKey, setRefreshKey] = useState(0);
+
+    /* A reload is a fresh start. For You is a random feed, and being put back
+       on the clip you were watching after CMD-R reads as "it did not refresh" —
+       so drop the resume point for the default feed once, at boot. Feeds you
+       navigate back to inside the session keep their place. */
+    useEffect(() => {
+      forgetResume(feedResumeKey(defaultFeed()));
+      /* the feed does not ask Stash for random clips one at a time: it pulls a
+         pool of 400 random ids and pages through it for a day, which is what
+         makes a swipe instant. A reload should still be a new list, so bump the
+         pool epoch here — the cost is one random query (~50 ms on 158k scenes,
+         the same for 8 rows or 400), not a per-swipe one. */
+      reshufflePools();
+    }, []);
+    /* the Feed button means "go to the feed" until you are on it, then it
+       means "give me a new one". refreshHint is the label/glyph that says so
+       (a few seconds, so the nav does not keep a swapped icon forever);
+       refreshing is the notice the feed itself shows while it remounts. */
+    const [refreshHint, setRefreshHint] = useState(false);
+    const refreshHintTimer = useRef(0);
+    const [refreshing, setRefreshing] = useState(false);
+    const refreshTimer = useRef(0);
     const [builder, setBuilder] = useState(null); // {spec} | 'new' | null
     const feedOptionsRef = useDialog(!!feedOptions, () => setFeedOptions(false));
     const navPickerRef = useDialog(!!navPicker, () => setNavPicker(null));
@@ -18654,6 +18980,21 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       setRefreshKey((n) => n + 1);
     }
 
+    /** the Feed button's second act: new query, new content, a visible notice */
+    function refreshActiveFeed() {
+      setRefreshing(true);
+      window.clearTimeout(refreshTimer.current);
+      refreshTimer.current = window.setTimeout(() => setRefreshing(false), 4000);
+      armRefreshHint();
+      shuffleActiveFeed();
+    }
+
+    function armRefreshHint() {
+      setRefreshHint(true);
+      window.clearTimeout(refreshHintTimer.current);
+      refreshHintTimer.current = window.setTimeout(() => setRefreshHint(false), 5000);
+    }
+
     function goHome() {
       if (tab === "home" && !builder) {
         if (scopedFeed(activeFeed)) {
@@ -18663,7 +19004,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           goTo("");
           return;
         }
-        shuffleActiveFeed();
+        /* already on the feed: the same click refreshes it. */
+        refreshActiveFeed();
         return;
       }
       setFolderProfile(null);
@@ -18673,6 +19015,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       if (scopedFeed(activeFeed)) setActiveFeed(defaultFeed());
       setTab("home");
       goTo("");
+      /* arriving on the feed: the button is now a refresh, so say it */
+      armRefreshHint();
     }
 
     /* where a profile was opened from, so its back chevron returns there */
@@ -19274,6 +19618,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       body = h(FeedView, {
         key: activeFeed.id + ":" + refreshKey,
         desktop,
+        refreshing,
         prefs,
         spec: activeFeed,
         cfg: Object.assign({}, cfg, {
@@ -19490,7 +19835,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                   key: id,
                   className: "stk-desk-link" +
                     ((id === "feed" && tab === "home") || tab === id ? " stk-on" : ""),
-                  title: railMin ? label : undefined,
+                  title:
+                    id === "feed" && tab === "home" ? "Refresh feed" : railMin ? label : undefined,
                   "data-label": label,
                   "aria-label": label,
                   onClick: () => (id === "feed" ? goHome() : runNav(id)),
@@ -19741,8 +20087,11 @@ function TagsPage({ onPick, onMarkers, onBack }) {
             }),
           h(NavButton, {
             active: tab === "home" && activeFeed.type !== "performer",
-            icon: "play",
+            /* there is no hover on a phone, so the glyph itself carries the
+               hint for a few seconds after the feed is opened */
+            icon: tab === "home" && refreshHint ? "rotate" : "play",
             label: "Feed",
+            title: tab === "home" ? "Refresh feed" : "Feed",
             onClick: goHome,
             onLongPress: () => setFeedOptions(true),
           }),
