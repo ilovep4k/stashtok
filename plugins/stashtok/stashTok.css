@@ -7801,3 +7801,55 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-photo-count { flex: 1 1 auto; font-size: 11.5px; color: rgba(255, 255, 255, .45); }
 .stk-btn-go { background: #ff3b6b; color: #fff; border-color: transparent; font-weight: 600; }
 .stk-btn-go:disabled { opacity: .4; cursor: default; }
+
+/* ---------- 0.2.4: desktop control deck under the scrubber ---------------
+   TikTok lifts the timeline on desktop so a control strip can live under it.
+   The bar keeps ~10 px of air on both sides instead of running to the frame. */
+.stk-desktop .stk-timeline {
+  left: 10px;
+  right: 10px;
+  bottom: 46px;
+}
+.stk-deck {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 8px;
+  height: 32px;
+  z-index: 31;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+}
+.stk-deck-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(255, 255, 255, .92);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.stk-deck-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.stk-deck-chip {
+  min-width: 40px;
+  background: rgba(255, 255, 255, .1);
+  font-variant-numeric: tabular-nums;
+}
+.stk-deck-time {
+  font-size: 12px;
+  color: rgba(255, 255, 255, .78);
+  font-variant-numeric: tabular-nums;
+}
+.stk-deck-spacer { flex: 1 1 auto; }
+.stk-deck-count { font-size: 12px; color: rgba(255, 255, 255, .45); font-variant-numeric: tabular-nums; }
+.stk-hud-hidden .stk-deck,
+.stk-clear .stk-deck { opacity: 0; pointer-events: none; }

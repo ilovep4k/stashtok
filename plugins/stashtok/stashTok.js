@@ -5051,6 +5051,26 @@ void main() {
       return Math.max(0, Math.min(duration - 3, duration * fraction));
     }
 
+    /* the deck's play button drives the element, like the tap does */
+    function togglePlayback() {
+      const video = activeVideo();
+      if (!video) return;
+      if (video.paused) {
+        video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      } else {
+        video.pause();
+        setPlaying(false);
+      }
+    }
+
+    /* 1x → 1.5x → 2x → 0.5x → 1x */
+    function cycleSpeed() {
+      const ring = [1, 1.5, 2, 0.5];
+      const next = ring[(ring.indexOf(Number(speed)) + 1) % ring.length];
+      setSpeed(next);
+      buzz(8);
+    }
+
     const goNext = useCallback(() => {
       if (spec.single) return;   // one clip on this page: nothing to step to
       resetZoom();
@@ -8343,6 +8363,61 @@ void main() {
             { className: "stk-undo" },
             h("span", null, "Marker " + markerUndo.label + " · " + fmtTime(markerUndo.seconds)),
             h("button", { onClick: revertMarker }, "Undo")
+          ),
+
+        /* Desktop borrows TikTok's trick: the scrubber is lifted off the
+           bottom edge and a strip of controls sits under it. Mobile keeps the
+           full-bleed bar it already had. */
+        desktop &&
+          !sfw &&
+          h(
+            "div",
+            { className: "stk-deck" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-deck-btn",
+                title: playing ? "Pause" : "Play",
+                "aria-label": playing ? "Pause" : "Play",
+                onClick: togglePlayback,
+              },
+              h(Icon, { name: playing ? "pause" : "play", size: 19 })
+            ),
+            h(
+              "span",
+              { className: "stk-deck-time" },
+              fmtTime(time) + " / " + fmtTime(duration)
+            ),
+            h(
+              "button",
+              { type: "button", className: "stk-deck-btn stk-deck-chip", title: "Playback speed", onClick: cycleSpeed },
+              Number(speed).toFixed(1).replace("\.0", "") + "x"
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-deck-btn",
+                title: muted ? "Unmute" : "Mute",
+                "aria-label": muted ? "Unmute" : "Mute",
+                onClick: () => setMuted((value) => !value),
+              },
+              h(Icon, { name: muted ? "mute" : "volume", size: 18 })
+            ),
+            h("span", { className: "stk-deck-spacer" }),
+            h("span", { className: "stk-deck-count" }, (index + 1) + " / " + items.length),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-deck-btn",
+                title: "More",
+                "aria-label": "More",
+                onClick: () => setSheet("actions"),
+              },
+              h(Icon, { name: "more", size: 18 })
+            )
           ),
 
         !sfw &&

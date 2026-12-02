@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4 - 2026-12-02
+
+- **Desktop has a control deck** (TikTok's trick): the scrubber is lifted off
+  the bottom edge and a strip sits under it — play/pause, `time / duration`,
+  the speed chip (1x → 1.5x → 2x → 0.5x, one tap each), mute, the clip counter
+  and "more". The bar keeps ~10 px of air on each side instead of running into
+  the frame. Mobile is untouched: same full-bleed bar, no deck.
+- No captions button: Stash does not expose subtitle tracks to a plugin, and a
+  control that does nothing is worse than one that is not there.
+
 ## 0.2.3 - 2026-12-02
 
 - **Auto-scroll says what it does.** The row in the long-press menu carries a
