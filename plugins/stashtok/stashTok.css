@@ -7658,7 +7658,11 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-search-path:hover { color: #fff; }
 
 /* ---- the sidebar panel: the rail shrinks to icons, this opens beside it -- */
-.stk-desktop.stk-search-open .stk-fixed { padding-left: 424px; }
+/* the panel takes a share of the window instead of a fixed 360: at 1440 it is
+   360, on a 900px laptop it is ~245, and it never eats the whole pane. One var
+   feeds both the panel and the pane offset so they cannot drift apart. */
+.stk-desktop.stk-search-open { --stk-search-w: clamp(230px, 27vw, 360px); }
+.stk-desktop.stk-search-open .stk-fixed { padding-left: calc(64px + var(--stk-search-w)); }
 
 .stk-search-panel {
   box-sizing: border-box;
@@ -7666,7 +7670,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   left: 64px;
   top: 0;
   bottom: 0;
-  width: 360px;
+  width: var(--stk-search-w, 360px);
   z-index: 9099;
   display: flex;
   flex-direction: column;
