@@ -846,8 +846,10 @@
 .stk-grid-3 {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 2px;
-  padding: 2px;
+  /* one gutter for every density: the tight 2px read as a contact sheet, the
+     zoomed-out spacing read better, so both use the middle value */
+  gap: var(--stk-grid-gap, 5px);
+  padding: var(--stk-grid-gap, 5px);
 }
 .stk-tile {
   position: relative;
@@ -8335,7 +8337,11 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 .stk-tabtool-on { background: rgba(254, 44, 85, 0.2); color: #fff; }
 
 /* five across, for scenes and images alike */
-.stk-view-five .stk-grid-3 { grid-template-columns: repeat(5, 1fr); gap: 2px; }
+.stk-view-five .stk-grid-3 {
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--stk-grid-gap, 5px);
+  padding: var(--stk-grid-gap, 5px);
+}
 
 /* tabs hug the left, tools take the right */
 .stk-tabbar .stk-cat { flex: 0 0 auto; }
@@ -8355,3 +8361,34 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
 }
+
+/* ---- the big name, and the header copy that replaces it ---------------- */
+.stk-xtitle {
+  margin: 2px 0 6px;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+.stk-phead-name {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.stk-phead-name.stk-show { opacity: 1; }
+
+/* links read as pills, not as parentheses */
+.stk-xlinks { display: flex; flex-wrap: wrap; gap: 6px; }
+.stk-xlink {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12px;
+  text-decoration: none;
+}
+.stk-xlink:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }

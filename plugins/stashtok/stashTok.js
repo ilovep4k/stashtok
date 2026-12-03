@@ -11379,6 +11379,26 @@ void main() {
     });
     /* three views, one control: three across, five across, cards. The search box
        filters what is already on the page (file name, title, tags, performers). */
+    /* the big title scrolls; the header's copy fades in once it has gone under */
+    const titleRef = useRef(null);
+    const [titleStuck, setTitleStuck] = useState(false);
+    useEffect(() => {
+      const el = titleRef.current;
+      const page = el && el.closest(".stk-page");
+      if (!el || !page) return undefined;
+      /* a scroll listener, not an observer: the observer's root margin did not
+         fire reliably inside the page's own scroll container */
+      const onScroll = () => {
+        const head = el.getBoundingClientRect().bottom;
+        setTitleStuck(head < 58);
+      };
+      onScroll();
+      page.addEventListener("scroll", onScroll, { passive: true });
+      return () => page.removeEventListener("scroll", onScroll);
+      /* the title only exists once the record has loaded, so re-arm then */
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [performer && performer.name, folder]);
+
     const [mediaQuery, setMediaQuery] = useState("");
     const [view, setView] = useState(() => {
       try {
@@ -12497,7 +12517,11 @@ void main() {
           { className: "stk-phead-back", onClick: onBack, title: "Back", "aria-label": "Back" },
           h(Icon, { name: "back", size: 20 })
         ),
-        h("span", { className: "stk-phead-name" }, performer.name || (folder ? "Folder" : "Performer")),
+        h(
+          "span",
+          { className: "stk-phead-name" + (titleStuck ? " stk-show" : "") },
+          performer.name || (folder ? "Folder" : "Performer")
+        ),
         h(
           "button",
           { className: "stk-phead-more", onClick: () => onMenu && onMenu(), title: "Options", "aria-label": "Options", "aria-haspopup": "menu" },
@@ -12514,6 +12538,9 @@ void main() {
           favoritesOnly
             ? h("div", { className: "stk-xname" }, h("span", { className: "stk-fav-chip" }, "Favorites"))
             : null,
+          /* the page's own title: it scrolls away and the sticky header's small
+             copy fades in to replace it, so the name is never lost */
+          h("h1", { className: "stk-xtitle", ref: titleRef }, performer.name || (folder ? "Folder" : "Performer")),
           /* one line, never two: "526 scenes, 0 images, 283 markers" -- each count
              still taps through to its own tab */
           h(
@@ -12550,9 +12577,7 @@ void main() {
                       rel: "noopener noreferrer",
                       title: link.url,
                     },
-                    "(",
-                    link.label,
-                    ")"
+                    link.label
                   )
                 )
               )
