@@ -474,6 +474,11 @@
         io.disconnect();
       };
     }, [src]);
+    useEffect(() => {
+      const el = ref.current;
+      if (!el || loaded) return;
+      if (el.complete && el.naturalWidth > 0) setLoaded(true);
+    }, [src, near, loaded]);
     if (!src) return null;
     return h("img", {
       ref,
@@ -488,6 +493,10 @@
         cacheThumb(src, event.currentTarget);
         setLoaded(true);
       },
+      /* A cached image can be complete the moment it is attached, in which case
+         `load` has already fired and never fires again: the tile then stayed at
+         opacity 0, which is the blank grid you see after navigating back. */
+
     });
   }
 
