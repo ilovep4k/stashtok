@@ -8473,3 +8473,9 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 .stk-thumb { background: #1f1f1f; opacity: 0; transition: opacity 180ms ease; }
 .stk-thumb.stk-thumb-on { opacity: 1; }
 .stk-tile, .stk-tile-photo, .stk-account-photo, .stk-cover { background-color: #1f1f1f; }
+
+/* a 16:9 clip claims two columns and keeps its true shape */
+.stk-tile-wide {
+  grid-column: span 2;
+  aspect-ratio: 16 / 9 !important;
+}

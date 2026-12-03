@@ -13024,7 +13024,12 @@ void main() {
                 "button",
                 {
                   key: scene.id,
-                  className: "stk-tile" + (sel === tileIndex ? " stk-sel" : ""),
+                  className:
+                    "stk-tile" +
+                    (sel === tileIndex ? " stk-sel" : "") +
+                    /* a widescreen clip takes two columns instead of being
+                       squeezed into one square */
+                    ((ratios[tileIndex] || 0) >= 1.5 ? " stk-tile-wide" : ""),
                   "data-scene": scene.id,
                   "data-idx": tileIndex,
                   /* portrait clips give back 10% of their height to the grid; a
