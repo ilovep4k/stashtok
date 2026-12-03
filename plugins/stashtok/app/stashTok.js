@@ -13204,7 +13204,9 @@ void main() {
                     title: entry.kind === "scene" ? "Scene cover" : "Image",
                     onClick: () => setPicked(entry),
                   },
-                  h("img", { src: rel(entry.thumb), alt: "", loading: "lazy" })
+                  /* not lazy: Safari never fires loading=lazy for images inside a fixed,
+                     scrolling modal, which left the grid as black boxes */
+                  h("img", { src: rel(entry.thumb), alt: "" })
                 )
               )
             ),

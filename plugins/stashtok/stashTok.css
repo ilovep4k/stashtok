@@ -7279,28 +7279,6 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-card-fix:focus-visible { display: grid; }
 @media (hover: none) { .stk-card-fix { display: grid; } }
 
-/* the photo picker: a sheet of faces, one tap to set the portrait */
-.stk-photo-sheet { max-height: 82vh; display: flex; flex-direction: column; }
-.stk-photo-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
-  gap: 6px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 4px 0 8px;
-}
-.stk-photo-tile {
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  overflow: hidden;
-  background: #1a1a1a;
-  aspect-ratio: 3 / 4;
-  cursor: pointer;
-}
-.stk-photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.stk-photo-tile.stk-busy { opacity: .45; }
 .stk-ctx-menu .stk-ctx-danger { color: #ff6b6b; }
 .stk-err { color: #ff8a8a; }
 
@@ -7703,7 +7681,8 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: min(760px, 92vw);
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 24px));
   max-height: 86vh;
   padding: 18px 20px 16px;
   background: #101010;
@@ -7722,15 +7701,20 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   padding-right: 4px;
 }
 .stk-photo-tile {
-  padding: 0;
+  position: relative;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  /* a 3:4 box from padding, not aspect-ratio: Safari ignores aspect-ratio on a
+     button here and the <img> then sized the tile to its own 640 px height */
+  padding: 0 0 133.33%;
   border: 2px solid transparent;
   border-radius: 12px;
   overflow: hidden;
   background: #1a1a1a;
-  aspect-ratio: 3 / 4;
   cursor: pointer;
 }
-.stk-photo-tile img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stk-photo-tile img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .stk-photo-tile.stk-picked { border-color: #ff3b6b; }
 .stk-photo-foot { display: flex; align-items: center; gap: 8px; }
 .stk-photo-count { flex: 1 1 auto; font-size: 11.5px; color: rgba(255, 255, 255, .45); }

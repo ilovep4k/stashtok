@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.16 - 2026-12-02
+
+- **The portrait picker no longer blows up on Safari.** The tile was a `<button>`
+  with `aspect-ratio: 3 / 4` holding an `<img height:100%>`; when Safari ignored
+  the ratio, the image's own 640 px height sized the tile, so the modal showed one
+  row of three giant clipped pictures. The tile is now a padding box (133.33%)
+  with the image absolutely filling it, the same pattern the media grid already
+  used.
+- Modal width is `calc(100vw - 24px)` with `box-sizing: border-box`; at 92vw plus
+  40 px of padding it hung off both edges of a phone.
+- Picker thumbnails are no longer `loading="lazy"`: inside a fixed, scrolling
+  modal Safari never fires it and the grid stayed black.
+- Removed the dead `.stk-photo-sheet` rules left from the bottom-sheet version.
+
 ## 0.2.15 - 2026-12-02
 
 - **No more thumbnail resampling.** Every tile used to be decoded once, shrunk to
