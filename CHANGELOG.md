@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.7 - 2026-12-02
+
+- **The gap above the scrubber is a phone thing.** On desktop the 44 px grab
+  band read as a hole between the metadata line and the bar; it is 28 px there
+  now and the handle/rail drop to 78/126 px, leaving 26 px of air above the bar
+  line instead of 40. Mobile keeps the full 44 px — a thumb needs it.
+
 ## 0.2.6 - 2026-12-02
 
 - Version-stamped page assets, so the standalone page can never mix a new

@@ -7865,3 +7865,15 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-desktop .stk-rail { bottom: 138px; }
 .stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 104px; }
 .stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 112px; }
+
+/* the 44 px grab band above the bar is air on a phone (the thumb needs it) but
+   reads as a hole on desktop, where the deck already owns the bottom. Shorten
+   the band and drop the block into it, keeping the bar line 26 px clear. */
+.stk-desktop .stk-timeline { height: 28px; bottom: 46px; }
+.stk-desktop .stk-info { bottom: 78px; }
+.stk-desktop .stk-rail { bottom: 126px; }
+.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 96px; }
+.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 104px; }
+/* the expanded scrub band still needs its height; it is declared after the
+   28 px rule above, which would otherwise win on equal specificity */
+.stk-desktop .stk-timeline.stk-open { height: 58px; }
