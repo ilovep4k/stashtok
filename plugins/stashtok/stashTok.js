@@ -405,7 +405,10 @@
        `loading=lazy` alone never released anything, so a long page kept every
        decoder alive. */
     const ref = useRef(null);
-    const [near, setNear] = useState(false);
+    /* start attached: if the observer never reports back (it does not always
+       inside Stash's shell), the image still loads. The observer's job is only
+       to release the ones that scroll far away. */
+    const [near, setNear] = useState(true);
     const [loaded, setLoaded] = useState(false);
     useEffect(() => {
       setLoaded(false);
@@ -417,13 +420,29 @@
         setNear(true);
         return undefined;
       }
-      const io = new IntersectionObserver((entries) => setNear(entries[0].isIntersecting), {
-        /* ~3 rows of look-ahead below, half a screen of keep-alive above */
-        rootMargin: "60% 0px 520px 0px",
+      /* Negative readings taken before the grid has laid out are junk: on mount
+         every tile reports "not intersecting" and nothing scrolls, so nothing
+         ever corrected it and most of the screen stayed gray. A tile is only
+         ever released after it has been seen on screen at least once. */
+      let seen = false;
+      const io = new IntersectionObserver((entries) => {
+        const on = entries[0].isIntersecting;
+        if (on) seen = true;
+        if (on || seen) setNear(on);
+      }, {
+        /* a screen of look-ahead below, half above */
+        rootMargin: "60% 0px 640px 0px",
         threshold: 0,
       });
       io.observe(el);
-      return () => io.disconnect();
+      const recheck = window.setTimeout(() => {
+        io.disconnect();
+        io.observe(el);
+      }, 400);
+      return () => {
+        window.clearTimeout(recheck);
+        io.disconnect();
+      };
     }, [src]);
     if (!src) return null;
     return h("img", {
