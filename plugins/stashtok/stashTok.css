@@ -7867,7 +7867,6 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 104px; }
 .stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 112px; }
 
-<<<<<<< HEAD
 /* the 44 px grab band above the bar is air on a phone (the thumb needs it) but
    reads as a hole on desktop, where the deck already owns the bottom. Shorten
    the band and drop the block into it, keeping the bar line 26 px clear. */
@@ -7929,7 +7928,6 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   white-space: nowrap;
 }
 .stk-keys-row span { font-size: 12.5px; color: rgba(255, 255, 255, .8); }
-=======
 /* ---------------- card view: one SceneCard, as many across as fit ----------
    The user calls this "card view" and wants it to fill the window instead of a
    fixed two columns. The hero carries the complications (Apple-Watch style):
@@ -8120,4 +8118,3 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   padding: 6px 10px;
   font-size: 12px;
 }
->>>>>>> 9f9cd58 (Desktop: one hamburger, Ops carries the dot; flag for deletion gets Undo + Settings → History)

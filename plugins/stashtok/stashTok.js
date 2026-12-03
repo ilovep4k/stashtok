@@ -4827,12 +4827,11 @@ void main() {
       const pending = undoFlag;
       if (!pending) return;
       setUndoFlag(null);
-      gql(
-        `mutation StashTokUnflagScene($id: ID!, $tags: [ID!]) {
-          sceneUpdate(input: { id: $id, tag_ids: $tags }) { id }
-        }`,
-        { id: pending.sceneId, tags: pending.prevTags }
-      )
+      /* by id, never through `item`: the flagged clip has already been dropped,
+         so `item` is now a different scene */
+      const name = cfg.flagTag || FLAG_TAG_FALLBACK;
+      ensureFlagTag(name)
+        .then((tagId) => (tagId ? removeSceneTags(pending.sceneId, [String(tagId)]) : null))
         .then(() => {
           logActivity({
             kind: "unflag",
@@ -9173,7 +9172,29 @@ void main() {
                also removes the clip from the feed, the duplicate flag only tags */
             flagged: item ? isFlagged(item.scene, cfg) : false,
             dupeFlagged: item ? sceneDupeTagged(item.scene) : false,
-            onFlagToggle: (on) => { toggleFlagTag(on); if (on) { dropCurrent(); buzz(40); } },
+            onFlagToggle: (on) => {
+              if (!on || !item) {
+                toggleFlagTag(on);
+                return;
+              }
+              /* flagging from the panel drops the clip too, so it gets the same
+                 way back as the keyboard/quick flag */
+              const scene = item.scene;
+              const at = index;
+              const entry = item;
+              toggleFlagTag(true);
+              dropCurrent();
+              buzz(40);
+              logActivity({
+                kind: "flag",
+                sceneId: String(scene.id),
+                title: watchTitle(scene),
+                thumb: rel(scene.paths && scene.paths.screenshot) || "",
+                who: (scene.performers || []).map((row) => row.name).join(", "),
+              });
+              setUndoFlag({ sceneId: String(scene.id), entry, at, title: watchTitle(scene) });
+              window.setTimeout(() => setUndoFlag((cur) => (cur && cur.sceneId === String(scene.id) ? null : cur)), 9000);
+            },
             onDupeToggle: toggleDupeTag,
             onAddMarker: () => {
               setSheet(null);
