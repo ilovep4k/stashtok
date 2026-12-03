@@ -626,17 +626,21 @@
     const duration = Number(file.duration) || 0;
     const markers = (scene.scene_markers || []).filter((marker) => Number(marker.seconds) > 5);
     if (markers.length) return Number(markers[Math.floor(Math.random() * markers.length)].seconds) || 0;
+    /* a clip too short to have an "entry point" always starts at zero */
+    if (duration < 15) return 0;
+    /* Continuous, not a handful of fixed offsets: pick a real number inside the
+       band, so 23.4 % and 61.7 % are both possible and eight clips in a row do
+       not land on the same two percentages. */
+    const band = (lo, hi) => duration * (lo + Math.random() * (hi - lo)) / 100;
     const floor = Number(cfg.longSceneSeconds) || 300;
-    if (duration > floor) {
-      const fifth = 1 + Math.floor(Math.random() * 4);
-      return Math.floor((duration * fifth) / 5);
-    }
-    /* opt-in: a short clip still skips its intro, but only into the first
-       third — 10 / 20 / 30 % — so it never lands near the payoff */
-    const shortFloor = Number(cfg.shortSceneSeconds) || 90;
-    if (cfg.shortStart && duration > shortFloor) {
-      const third = 1 + Math.floor(Math.random() * 3);
-      return Math.floor((duration * third) / 10);
+    if (duration >= floor) return Math.floor(band(20, 80));
+    /* opt-in: short and medium clips also skip their intro, but most of the
+       time only into the first fifth, and never past 70 % */
+    if (cfg.shortStart) {
+      const shortFloor = Number(cfg.shortSceneSeconds) || 90;
+      const early = duration < shortFloor ? 0.8 : 0.67;
+      if (Math.random() < early) return Math.floor(band(0, 20));
+      return Math.floor(duration < shortFloor ? band(21, 50) : band(21, 70));
     }
     return 0;
   }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.10 - 2026-12-02
+
+- **Entry points are bands, not fixed percentages.** Long scenes draw a real
+  number in 20–80 % (was 20/40/60/80 exactly, which repeats visibly in an
+  eight-clip feed). With *Skip the intro* on, short clips land 80 % of the time
+  in 0–20 % and otherwise 21–50 %, medium clips 67 % in 0–20 % and otherwise
+  21–70 %. Under 15 s a clip always starts at 0; long is defined as >= 300 s;
+  markers still win over every band.
+
 ## 0.2.9 - 2026-12-02
 
 - **Short scenes can skip their intro too, gently.** Two new settings (both in
