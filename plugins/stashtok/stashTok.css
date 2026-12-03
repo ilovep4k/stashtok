@@ -8392,3 +8392,26 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   text-decoration: none;
 }
 .stk-xlink:hover { background: rgba(255, 255, 255, 0.15); color: #fff; }
+
+/* ---- Videos | Images as a two-state toggle (not folder tabs) ----------- */
+.stk-tabbar .stk-cat > button:first-child {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  padding: 7px 14px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  transform: none;
+  border-bottom-color: rgba(255, 255, 255, 0.14) !important;
+}
+.stk-tabbar .stk-cat:not(.stk-cat-on) > button:first-child {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  transform: none;
+}
+.stk-tabbar .stk-cat-on > button:first-child {
+  background: #fff;
+  color: #000;
+  border-color: #fff !important;
+}
+.stk-tabbar .stk-cat { border-bottom: 0 !important; }
+.stk-tabbar { align-items: center; padding-bottom: 8px; }

@@ -11400,6 +11400,7 @@ void main() {
     }, [performer && performer.name, folder]);
 
     const [mediaQuery, setMediaQuery] = useState("");
+    const [pageSearch, setPageSearch] = useState(false);
     const [view, setView] = useState(() => {
       try {
         const saved = window.localStorage.getItem("stashTok.view.v1");
@@ -12528,6 +12529,23 @@ void main() {
           h(Icon, { name: "more", size: 20 })
         )
       ),
+      /* the universal search, pre-scoped to this performer: only their media */
+      pageSearch &&
+        h(SearchPanel, {
+          scope: { performerId: isFolder ? null : performerId },
+          onClose: () => setPageSearch(false),
+          onPickPerformer: () => setPageSearch(false),
+          onPickFolder: (row) => {
+            setPageSearch(false);
+            if (row && row.folder && onOpenFolder) onOpenFolder(row.folder);
+          },
+          onPickScene: (sceneId, startAt, title) => {
+            setPageSearch(false);
+            if (!sceneId) return;
+            lastOpenedSceneId = String(sceneId);
+            onPlay({ sceneId, startAt: startAt || 0, title, tab: "performers", sort });
+          },
+        }),
       h(
         "div",
         { className: "stk-xhead" },
@@ -12769,23 +12787,15 @@ void main() {
             "div",
             { className: "stk-tabtools" },
             h(
-              "label",
-              { className: "stk-tabsearch" + (mediaQuery ? " stk-on" : "") },
-              h(Icon, { name: "search", size: 14 }),
-              h("input", {
-                type: "search",
-                value: mediaQuery,
-                placeholder: "Search",
-                "aria-label": "Search this page",
-                onChange: (event) => setMediaQuery(event.currentTarget.value),
-              }),
-              mediaQuery
-                ? h(
-                    "button",
-                    { type: "button", className: "stk-tabsearch-x", "aria-label": "Clear search", onClick: () => setMediaQuery("") },
-                    h(Icon, { name: "x", size: 12 })
-                  )
-                : null
+              "button",
+              {
+                type: "button",
+                className: "stk-tabtool",
+                title: "Search this performer",
+                "aria-label": "Search this performer",
+                onClick: () => setPageSearch(true),
+              },
+              h(Icon, { name: "search", size: 18 })
             ),
             h(
               "button",
@@ -14046,7 +14056,7 @@ void main() {
     return rest || clean;
   }
 
-  function useSearchResults(query) {
+  function useSearchResults(query, scope) {
     const [roots, setRoots] = useState(() => LIB_ROOTS || []);
     const [results, setResults] = useState({ folders: [], performers: [], markers: [], scenes: [], busy: false, term: "" });
 
@@ -14070,7 +14080,7 @@ void main() {
       setResults((current) => Object.assign({}, current, { busy: true }));
       const timer = window.setTimeout(() => {
         gql(
-          `query StashTokSearch($q: String!) {
+          `query StashTokSearch($q: String!, $performer: ID) {
             findFolders(filter: { q: $q, per_page: 6 }) {
               folders { path }
             }
@@ -14080,11 +14090,14 @@ void main() {
             findSceneMarkers(filter: { q: $q, per_page: 12 }) {
               scene_markers { id title seconds scene { id paths { screenshot } performers { name } } }
             }
-            findScenes(filter: { q: $q, per_page: 12, sort: "date", direction: DESC }) {
+            findScenes(
+              scene_filter: { performers: { value: [$performer], modifier: INCLUDES } }
+              filter: { q: $q, per_page: 12, sort: "date", direction: DESC }
+            ) {
               scenes { id title paths { screenshot } files { path duration } performers { name } }
             }
           }`,
-          { q: term }
+          { q: term, performer: (scope && scope.performerId) || null }
         )
           .then((data) => {
             if (!alive) return;
@@ -14109,7 +14122,7 @@ void main() {
         alive = false;
         window.clearTimeout(timer);
       };
-    }, [query]);
+    }, [query, scope && scope.performerId]);
 
     return [results, roots];
   }
@@ -14238,10 +14251,10 @@ void main() {
 
   /* the sidebar's own search: the rail shrinks to its icons and this column
      opens next to it, which is the shape TikTok's sidebar search has */
-  function SearchPanel({ initialQuery, onClose, onPickPerformer, onPickFolder, onPickScene }) {
+  function SearchPanel({ initialQuery, scope, onClose, onPickPerformer, onPickFolder, onPickScene }) {
     const [query, setQuery] = useState(initialQuery || "");
     const inputRef = useRef(null);
-    const [results, roots] = useSearchResults(query);
+    const [results, roots] = useSearchResults(query, scope);
 
     useEffect(() => {
       const timer = window.setTimeout(() => {
