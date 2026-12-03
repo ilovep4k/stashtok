@@ -10622,24 +10622,6 @@ void main() {
                 "button",
                 {
                   className: "stk-actionrow",
-                  onClick: () => {
-                    setError("");
-                    if (performer) {
-                      setConfirmKind("assign");
-                      setStep("confirm");
-                    } else {
-                      setStep("performer");
-                    }
-                  },
-                },
-                h(Icon, { name: "user", size: 20 }),
-                h("span", null, "Set performer"),
-                h("small", null, performers.length ? performers.map((row) => row.name).join(", ") : "none set")
-              ),
-              h(
-                "button",
-                {
-                  className: "stk-actionrow",
                   disabled: busy,
                   onClick: () => {
                     setError("");
