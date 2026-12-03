@@ -8285,3 +8285,73 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 /* the page is a vertical scroller: a wide child must never make the whole view
    draggable sideways (that is how the options menu slid out from under the gear) */
 .stk-page { overflow-x: clip; }
+
+/* ---- performer page: media tabs on the left, tools on the right --------- */
+.stk-mediatabs { display: flex; align-items: flex-end; gap: 4px; }
+.stk-tabbar .stk-mediatabs { flex: 0 0 auto; }
+.stk-tabtools { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: 0 0 auto; }
+.stk-tabsearch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.6);
+}
+.stk-tabsearch:focus-within { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.stk-tabsearch input {
+  width: 92px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+}
+.stk-tabsearch input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.stk-tabsearch-x {
+  border: 0;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.6);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+.stk-tabtool {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+}
+.stk-tabtool:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.stk-tabtool-on { background: rgba(254, 44, 85, 0.2); color: #fff; }
+
+/* five across, for scenes and images alike */
+.stk-view-five .stk-grid-3 { grid-template-columns: repeat(5, 1fr); gap: 2px; }
+
+/* tabs hug the left, tools take the right */
+.stk-tabbar .stk-cat { flex: 0 0 auto; }
+.stk-tabbar { gap: 10px; }
+/* the inactive tab sits back, like a folder behind the open one */
+.stk-tabbar .stk-cat > button:first-child {
+  border-radius: 9px 9px 0 0;
+  padding: 8px 12px 7px;
+  background: transparent;
+}
+.stk-tabbar .stk-cat:not(.stk-cat-on) > button:first-child {
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.55);
+  transform: translateY(2px);
+}
+.stk-tabbar .stk-cat-on > button:first-child {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}

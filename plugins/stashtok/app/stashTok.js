@@ -11377,6 +11377,54 @@ void main() {
         return 3;
       }
     });
+    /* three views, one control: three across, five across, cards. The search box
+       filters what is already on the page (file name, title, tags, performers). */
+    const [mediaQuery, setMediaQuery] = useState("");
+    const [view, setView] = useState(() => {
+      try {
+        const saved = window.localStorage.getItem("stashTok.view.v1");
+        if (saved === "five" || saved === "card" || saved === "three") return saved;
+      } catch (error) {
+        /* ignore */
+      }
+      return "three";
+    });
+    function applyView(next) {
+      setView(next);
+      setPairView(next === "card");
+      setDensity(next === "five" ? 5 : 3);
+      try {
+        window.localStorage.setItem("stashTok.view.v1", next);
+        window.localStorage.setItem("stashTok.pairView", next === "card" ? "1" : "0");
+        window.localStorage.setItem("stashTok.gridDensity", next === "five" ? "5" : "3");
+      } catch (error) {
+        /* ignore */
+      }
+    }
+    useEffect(() => {
+      applyView(view);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    function cycleView() {
+      applyView(view === "three" ? "five" : view === "five" ? "card" : "three");
+    }
+    function matchesMediaQuery(row) {
+      const term = mediaQuery.trim().toLowerCase();
+      if (!term) return true;
+      if (!row) return true;
+      const file = (row.files && row.files[0]) || {};
+      const hay = [
+        row.title,
+        file.path,
+        (row.performers || []).map((person) => person.name).join(" "),
+        (row.tags || []).map((tag) => tag.name).join(" "),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.indexOf(term) !== -1;
+    }
+
     const [cols, setCols] = useState(denseColumns);
     useEffect(() => {
       function onResize() {
@@ -12401,7 +12449,7 @@ void main() {
     return h(
       "div",
       {
-        className: "stk-page stk-profile",
+        className: "stk-page stk-profile" + (view === "five" ? " stk-view-five" : ""),
         style: { padding: 0 },
         ref: pageRef,
         onScroll: (event) => {
@@ -12590,25 +12638,9 @@ void main() {
                 },
               },
               h(Icon, { name: "video", size: 21 }),
-              h("span", { className: "stk-tab-label" }, "Scenes")
+              h("span", { className: "stk-tab-label" }, "Videos")
             ),
-            h(
-              "button",
-              {
-                className: "stk-caret",
-                title: "Sort scenes",
-                "aria-haspopup": "menu",
-                "aria-expanded": menuKind === "scenes" ? "true" : "false",
-                onClick: () => setMenuKind(menuKind === "scenes" ? null : "scenes"),
-              },
-              h(Icon, { name: menuKind === "scenes" ? "chevronUp" : "chevronDown", size: 13 })
-            ),
-            tab === "scenes" && media === "videos" &&
-              h(
-                "span",
-                { className: "stk-sort-note" },
-                "sort: " + ((SCENE_SORT_OPTIONS.find((option) => option.key === sort) || {}).label || sort)
-              ),
+
             menuKind === "scenes" &&
               categoryPopover({
                 options: SCENE_SORT_OPTIONS,
@@ -12659,23 +12691,7 @@ void main() {
               h(Icon, { name: "image", size: 21 }),
               h("span", { className: "stk-tab-label" }, "Images")
             ),
-            h(
-              "button",
-              {
-                className: "stk-caret",
-                title: "Sort images",
-                "aria-haspopup": "menu",
-                "aria-expanded": menuKind === "images" ? "true" : "false",
-                onClick: () => setMenuKind(menuKind === "images" ? null : "images"),
-              },
-              h(Icon, { name: menuKind === "images" ? "chevronUp" : "chevronDown", size: 13 })
-            ),
-            tab === "images" &&
-              h(
-                "span",
-                { className: "stk-sort-note" },
-                "sort: " + ((IMAGE_SORT_OPTIONS.find((option) => option.key === imgSort) || {}).label || imgSort)
-              ),
+
             menuKind === "images" &&
               categoryPopover({
                 options: IMAGE_SORT_OPTIONS,
@@ -12722,34 +12738,54 @@ void main() {
             h(Icon, { name: "chapter", size: 21 }),
             h("span", { className: "stk-tab-label" }, "Markers")
           ),
-          /* the dense-grid toggle stays in the build but is hidden: the gallery
-             button above now opens the two-up view instead. */
+          /* the tools, on the right of the same row: search inside this page,
+             sort, and the view (3 across · 5 across · cards) */
           h(
-            "button",
-            {
-              type: "button",
-              className: "stk-density" + (density === 5 ? " stk-density-on" : ""),
-              title: density === 5 ? "Larger tiles" : "Smaller tiles",
-              "aria-label": density === 5 ? "Larger tiles" : "Smaller tiles",
-              "aria-pressed": density === 5 ? "true" : "false",
-              style: { display: "none" },
-              onClick: () => pickDensity(density === 5 ? 3 : 5),
-            },
-            h(Icon, { name: "gallery", size: 19 })
-          ),
-          /* two scenes per row, each with its performer and title underneath */
-          h(
-            "button",
-            {
-              type: "button",
-              className: "stk-density stk-pairbtn" + (pairView ? " stk-density-on" : ""),
-              title: pairView ? "Back to the tile grid" : "Two per row, with names",
-              "aria-label": pairView ? "Tile grid" : "Two per row",
-              "aria-pressed": pairView ? "true" : "false",
-              style: tab === "scenes" && media === "videos" ? null : { display: "none" },
-              onClick: togglePairView,
-            },
-            h(Icon, { name: pairView ? "gallery" : "cards", size: 19 })
+            "div",
+            { className: "stk-tabtools" },
+            h(
+              "label",
+              { className: "stk-tabsearch" + (mediaQuery ? " stk-on" : "") },
+              h(Icon, { name: "search", size: 14 }),
+              h("input", {
+                type: "search",
+                value: mediaQuery,
+                placeholder: "Search",
+                "aria-label": "Search this page",
+                onChange: (event) => setMediaQuery(event.currentTarget.value),
+              }),
+              mediaQuery
+                ? h(
+                    "button",
+                    { type: "button", className: "stk-tabsearch-x", "aria-label": "Clear search", onClick: () => setMediaQuery("") },
+                    h(Icon, { name: "x", size: 12 })
+                  )
+                : null
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-tabtool" + (menuKind ? " stk-tabtool-on" : ""),
+                title: "Sort",
+                "aria-label": "Sort",
+                "aria-haspopup": "menu",
+                "aria-expanded": menuKind ? "true" : "false",
+                onClick: () => setMenuKind(menuKind ? null : tab === "images" ? "images" : "scenes"),
+              },
+              h(Icon, { name: "sliders", size: 18 })
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-tabtool",
+                title: view === "card" ? "Card view" : view === "five" ? "Five across" : "Three across",
+                "aria-label": "Change view",
+                onClick: cycleView,
+              },
+              h(Icon, { name: view === "card" ? "cards" : view === "five" ? "gallery" : "grid", size: 18 })
+            )
           )
         )
       ),
@@ -12781,9 +12817,10 @@ void main() {
           )
         : tab === "scenes"
         ? (() => {
-            const list = folderPick
+            const list = (folderPick
               ? scenes.filter((scene) => (prettyPath(((scene.files && scene.files[0]) || {}).path) || "(root)") === folderPick)
-              : scenes;
+              : scenes
+            ).filter(matchesMediaQuery);
             const ratios = list.map((scene) => tileRatio((scene.files && scene.files[0]) || {}));
             if (pairView) {
               /* card view: one SceneCard per clip, as many across as the window
