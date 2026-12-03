@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.15 - 2026-12-02
+
+- **No more thumbnail resampling.** Every tile used to be decoded once, shrunk to
+  256 px and re-encoded as a WebP data URL, then painted from that — so a card
+  shown 400 px wide was a 256 px picture stretched up, which is what made the
+  covers look soft. The cache is gone: tiles paint the screenshot Stash serves,
+  at its own size. Cost: a grid pulls full covers (~180 KB each) instead of
+  ~10 KB thumbnails, which is fine over the LAN.
+- Removed the `width` prop `Thumb` accepted but never used, so nothing promises a
+  resize that no longer happens.
+
 ## 0.2.14 - 2026-12-02
 
 - **Two views, one button.** The performer page keeps the grid and the cards;

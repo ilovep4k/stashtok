@@ -282,7 +282,7 @@
         h(
           "button",
           { className: "stk-scard-hero", onClick: () => onOpen(scene), "aria-label": title },
-          h(Thumb, { src: rel(scene.paths && scene.paths.screenshot), width: 480 }),
+          h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) }),
           hearted
             ? h("span", { className: "stk-comp stk-comp-tl" }, h(Icon, { name: "heart", size: 12, filled: true }))
             : null,
@@ -302,7 +302,7 @@
       h(
         "button",
         { className: "stk-scard-hero", onClick: () => onOpen(scene), "aria-label": title },
-        h(Thumb, { src: rel(scene.paths && scene.paths.screenshot), width: 480 }),
+        h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) }),
         tl
           ? h("span", { className: "stk-comp stk-comp-tl" }, h(Icon, { name: "heart", size: 12, filled: true }))
           : null,
@@ -400,36 +400,6 @@
      their turn — which used to mark a working service as dead. */
   /** lazy thumbnail: a CSS background-image is fetched immediately even when the card
       is far off screen; a real <img> with loading=lazy never even requests it. */
-  /* Screenshots are full 1080p stills (~186 KB) painted into ~100 px squares.
-     Decode once, downscale to 256 px, keep the result as a WebP data URL: a
-     tile then costs ~10 KB instead of 186 KB, and revisiting a performer paints
-     from memory with no network at all. */
-  const THUMB_CACHE = new Map();
-  const THUMB_CACHE_MAX = 400;
-  function cacheThumb(url, img) {
-    try {
-      if (!url || THUMB_CACHE.has(url)) return;
-      const w = img.naturalWidth;
-      const hgt = img.naturalHeight;
-      if (!w || !hgt) return;
-      const scale = Math.min(1, 256 / Math.max(w, hgt));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(w * scale));
-      canvas.height = Math.max(1, Math.round(hgt * scale));
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const data = canvas.toDataURL("image/webp", 0.8);
-      if (!data || data.length < 512) return;
-      if (THUMB_CACHE.size >= THUMB_CACHE_MAX) {
-        THUMB_CACHE.delete(THUMB_CACHE.keys().next().value);
-      }
-      THUMB_CACHE.set(url, data);
-    } catch (error) {
-      /* tainted canvas or a codec that refuses webp: fall back to the original */
-    }
-  }
-
   /* Square crop for a performer portrait. Defaults to a centred cover crop;
      drag to reposition, slide to zoom. The result is exported at 1500px and
      posted as a data URL, which is how Stash stores performer pictures. */
@@ -538,7 +508,7 @@
        inside Stash's shell), the image still loads. The observer's job is only
        to release the ones that scroll far away. */
     const [near, setNear] = useState(true);
-    const [loaded, setLoaded] = useState(() => Boolean(src && THUMB_CACHE.has(src)));
+    const [loaded, setLoaded] = useState(false);
     useEffect(() => {
       setLoaded(false);
     }, [src]);
@@ -583,15 +553,12 @@
       ref,
       className:
         "stk-thumb" + (className ? " " + className : "") + (loaded ? " stk-thumb-on stk-thumb-loaded" : ""),
-      src: (src && THUMB_CACHE.get(src)) || (near ? src : undefined),
+      src: near ? src : undefined,
       alt: "",
       loading: "lazy",
       decoding: "async",
       draggable: false,
-      onLoad: (event) => {
-        cacheThumb(src, event.currentTarget);
-        setLoaded(true);
-      },
+      onLoad: () => setLoaded(true),
       /* A cached image can be complete the moment it is attached, in which case
          `load` has already fired and never fires again: the tile then stayed at
          opacity 0, which is the blank grid you see after navigating back. */
