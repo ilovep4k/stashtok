@@ -128,6 +128,8 @@
     /* a post sitting on top of another card */
     /* a checklist: the operations screen */
     ops: "M4 7.5l2 2 3.2-3.4M12.5 8h7.5M4 16.5l2 2 3.2-3.4M12.5 17h7.5",
+    /* a pencil: "choose what For You shows" */
+    edit: "M4 20h4l10.2-10.2a2.2 2.2 0 0 0-3.1-3.1L5 16.9V21M13.6 7.4l3 3",
     /* a clock face: the activity log */
     clock: "M12 3.2a8.8 8.8 0 1 0 0 17.6 8.8 8.8 0 0 0 0-17.6M12 7.4V12l3.4 2",
     /* a hooked arrow: undo */
@@ -8075,6 +8077,24 @@ void main() {
             spec.name || "For You",
             h(Icon, { name: "chevronDown", size: 14, className: "stk-pill-caret" })
           ),
+          /* desktop: a pencil that opens the very same channel menu, docked to
+             the right edge instead of hanging under the pill */
+          desktop &&
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-feed-edit" + (chanOpen ? " stk-open" : ""),
+                title: "Choose what For You shows",
+                "aria-label": "Choose what For You shows",
+                "aria-expanded": chanOpen ? "true" : "false",
+                onClick: (event) => {
+                  event.stopPropagation();
+                  setChanOpen(!chanOpen);
+                },
+              },
+              h(Icon, { name: "edit", size: 14 })
+            ),
           /* a scrim under the list: the stage's own gestures must not see the tap
              that was meant for a feed row, which is what closed the menu before */
           chanOpen &&
@@ -8082,7 +8102,7 @@ void main() {
           chanOpen &&
             h(
               "div",
-              { className: "stk-chan-menu", ref: (el) => { if (el) el.scrollTop = 0; } },
+              { className: "stk-chan-menu" + (desktop ? " stk-chan-menu-right" : ""), ref: (el) => { if (el) el.scrollTop = 0; } },
               (() => {
                 const rows = [];
                 const here = channelAt().at;
@@ -18900,6 +18920,11 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     /* The rail must offer everything the tab bar does, or switching shells loses a
        tab: it is built from the user's own nav slots, then the extra sections that
        only exist on a wide screen. Deduped, Feed always first. */
+    /* the rail says which For You is loaded: "For You" stays bold and the
+       picker's choice rides beside it in regular weight */
+    const feedSuffix = () =>
+      activeFeed && activeFeed.name && activeFeed.name !== "For You" ? activeFeed.name : "";
+
     const railItems = (() => {
       const ids = ["feed"].concat(prefs.navSlots || DEFAULT_NAV_SLOTS, ["search", "tags", "markers", "folders"]);
       const seen = new Set();
@@ -20529,8 +20554,11 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                 !railIcon && h("span", { className: "stk-desk-search-ph" }, "Search")
               )
             ),
-            railItems.map(([id, label, icon]) =>
-              h(
+            railItems.map(([id, label, icon]) => {
+              /* read at render time, not when the list is built: activeFeed is
+                 not initialised yet at that point in the component body */
+              const sub = id === "feed" ? feedSuffix() : "";
+              return h(
                 "button",
                 {
                   key: id,
@@ -20546,9 +20574,14 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                 id === "ops" && opsBadge
                   ? h("span", { className: "stk-desk-dot", "aria-label": "New activity" })
                   : null,
-                h("span", { className: "stk-desk-label" }, label)
-              )
-            ),
+                h(
+                  "span",
+                  { className: "stk-desk-label" },
+                  label,
+                  sub ? h("span", { className: "stk-desk-label-sub" }, sub) : null
+                )
+              );
+            }),
             /* the shortcut the sidebar keeps while anything is running: name,
                percent, and one tap into Operations → Tasks */
             jobWatch.hasTasks &&

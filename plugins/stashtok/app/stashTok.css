@@ -8118,3 +8118,55 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   padding: 6px 10px;
   font-size: 12px;
 }
+
+/* ---- desktop: the For You pencil, and the channel menu docked right ----
+   Same menu the pill opens; on a wide screen it becomes a column on the right
+   edge instead of a dropdown hanging in the middle of the stage. */
+
+.stk-feed-edit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.stk-feed-edit:hover { background: rgba(0, 0, 0, 0.72); color: #fff; }
+.stk-feed-edit.stk-open { background: rgba(254, 44, 85, 0.24); color: #fff; }
+
+.stk-chan-menu-right {
+  top: 0;
+  bottom: 0;
+  left: auto;
+  right: 0;
+  transform: none;
+  width: 320px;
+  max-height: none;
+  height: 100%;
+  border-radius: 0;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px 10px calc(18px + var(--stk-safe-bottom, 0px));
+  background: rgba(14, 14, 14, 0.98);
+  box-shadow: -18px 0 48px rgba(0, 0, 0, 0.55);
+  animation: stk-chan-right-in 0.16s ease-out;
+}
+@keyframes stk-chan-right-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* the rail's second word: the loaded feed, regular weight */
+.stk-desk-label-sub {
+  font-weight: 400;
+  opacity: 0.66;
+  margin-left: 5px;
+}
