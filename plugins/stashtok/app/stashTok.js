@@ -1246,10 +1246,16 @@
     if (wanted.indexOf("favorites") >= 0) {
       slices.push({ extra: "rating100: { value: 0, modifier: GREATER_THAN }", sort: "random" });
     }
-    if (wanted.indexOf("performers") >= 0) {
+    /* favourite performers are a dose, not a share: "one in every N clips"
+       asks for exactly ceil(pool / N) of them and drawPool splices them in at
+       that cadence, so the rate is what the setting says on every page. */
+    const every = Math.max(0, Number(cfg && cfg.favPerformerEvery != null ? cfg.favPerformerEvery : 20));
+    if (every > 0) {
       const ids = await favouritePerformerIds();
       if (ids.length) {
         slices.push({
+          pinned: true,
+          n: Math.max(1, Math.ceil(POOL_SIZE / every)),
           extra: `performers: { value: [${ids.map((id) => `"${id}"`).join(",")}], modifier: INCLUDES }`,
           sort: "random",
         });
@@ -1260,13 +1266,16 @@
       slices.push({ extra: `created_at: { value: "${since}", modifier: GREATER_THAN }`, sort: "created_at" });
     }
     if (!slices.length) return null;
-    const share = Math.round(POOL_SIZE * (slices.length === 1 ? 0.5 : slices.length === 2 ? 0.4 : 0.3));
+    const weighted = slices.filter((slice) => !slice.pinned).length;
+    const share = Math.round(POOL_SIZE * (weighted === 1 ? 0.5 : weighted === 2 ? 0.4 : 0.3));
+    const pinnedCount = slices.reduce((sum, slice) => sum + (slice.pinned ? slice.n : 0), 0);
     const runs = slices.map((slice) => ({
-      n: share,
+      n: slice.n || share,
+      pinned: !!slice.pinned,
       sort: slice.sort,
       body: [body, slice.extra].filter(Boolean).join(", "),
     }));
-    runs.push({ n: Math.max(40, POOL_SIZE - share * slices.length), sort: "random", body });
+    runs.push({ n: Math.max(40, POOL_SIZE - share * weighted - pinnedCount), sort: "random", body });
     return runs;
   }
 
@@ -1288,16 +1297,21 @@
       )
     );
     /* interleave the slices so a weighted feed still alternates instead of
-       running its hearted half then its recent half */
-    const lists = results.map((data) => (((data || {}).findScenes || {}).scenes || []).slice());
+       running its hearted half then its recent half. The favourite-performer
+       run is held back: it is spliced in at a fixed cadence below. */
+    const lists = results.map((data, i) => ({
+      pinned: !!(runs[i] && runs[i].pinned),
+      scenes: (((data || {}).findScenes || {}).scenes || []).slice(),
+    }));
     const found = [];
+    const pinnedScenes = [];
     let more = true;
     while (more) {
       more = false;
       lists.forEach((list) => {
-        const next = list.shift();
+        const next = list.scenes.shift();
         if (next) {
-          found.push(next);
+          (list.pinned ? pinnedScenes : found).push(next);
           more = true;
         }
       });
@@ -1305,13 +1319,35 @@
     const count = results.reduce((max, data) => Math.max(max, (((data || {}).findScenes || {}).count || 0)), 0);
     const ids = box && box.ids ? box.ids.slice() : [];
     const seen = new Set(ids);
+    const plain = [];
     found.forEach((scene) => {
       const id = String(scene.id);
       if (!seen.has(id)) {
         seen.add(id);
-        ids.push(id);
+        plain.push(id);
       }
     });
+    /* one favourite-performer scene every N clips, counted over the whole pool
+       so the rate holds on page 40 as well as page 1 */
+    const every = Math.max(1, Number(cfg && cfg.favPerformerEvery) || 20);
+    const pinned = [];
+    pinnedScenes.forEach((scene) => {
+      const id = String(scene.id);
+      if (!seen.has(id)) {
+        seen.add(id);
+        pinned.push(id);
+      }
+    });
+    if (pinned.length) {
+      /* positions are absolute in the finished pool; when the pool is being
+         extended the old ids stay put and the new ones land after them */
+      const offset = ids.length;
+      pinned.forEach((id, k) => {
+        const at = Math.min(offset + Math.max(0, (k + 1) * every - 1 - offset), plain.length);
+        plain.splice(at, 0, id);
+      });
+    }
+    plain.forEach((id) => ids.push(id));
     const next = { at: Date.now(), count, ids };
     writePool(key, next);
     return next;
@@ -2220,6 +2256,9 @@
          a third of the way in at most, never past it */
       shortStart: raw.shortStart === true,
       shortSceneSeconds: Number(raw.shortSceneSeconds) || 90,
+      /* one scene from a favourite performer every N clips; 0 turns the
+         weighting off entirely */
+      favPerformerEvery: raw.favPerformerEvery == null ? 20 : Math.max(0, Number(raw.favPerformerEvery) || 0),
       flagTag: raw.flagTag || "stashtok-delete",
       doubleTapHeart: raw.doubleTapHeart !== false,
       sfw: raw.sfw === true,

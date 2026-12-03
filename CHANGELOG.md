@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.11 - 2026-12-02
+
+- **Favourite performers became a dose instead of a share.** The old weighted
+  slice asked for half the pool, so an eight-clip page alternated hearted and
+  random clips all the way down. Now *Favourite performers — 1 in every N
+  clips* (default 20, 0 = off) asks for exactly ceil(400/N) scenes and splices
+  them at that cadence, so "one every twenty" means one every twenty, on page
+  forty as well as page one.
+
 ## 0.2.10 - 2026-12-02
 
 - **Entry points are bands, not fixed percentages.** Long scenes draw a real

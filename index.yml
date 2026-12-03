@@ -2,7 +2,7 @@
   name: StashTok
   metadata:
     description: Full-screen vertical feed for scenes and markers with swipe, pinch zoom and a marker scrub bar.
-  version: 0.2.10
+  version: 0.2.11
   date: 2026-12-02 00:00:00
   path: https://raw.githubusercontent.com/ilovep4k/stashtok/main/dist/stashTok.zip
-  sha256: ec6f0843abba28c240b43e2d33ff77b798809e6e0be9a0456783b2ee8ad78103
+  sha256: aa062fd51b85f04785d1ac3e4c37e4d7936fc8356479d41bb9f8bc25d702d440
