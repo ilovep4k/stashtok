@@ -262,9 +262,11 @@
       if (id === "duration") return file.duration ? fmtTime(file.duration) : "";
       return "";
     };
-    const line = (corner) => (comp[corner] || []).map(mark).filter(Boolean).join(" · ");
-    const left = line("bottomLeft");
-    const right = line("bottomRight");
+    /* one pill per mark: "1080p" "2026-10-14" "4.3 GB" read faster than a run of
+       text separated by dots, and each can be reordered on its own */
+    const marks = (corner) => (comp[corner] || []).map(mark).filter(Boolean);
+    const left = marks("bottomLeft");
+    const right = marks("bottomRight");
     const tl = (comp.topLeft || []).indexOf("heart") !== -1 && hearted;
 
     return h(
@@ -277,8 +279,20 @@
         tl
           ? h("span", { className: "stk-comp stk-comp-tl" }, h(Icon, { name: "heart", size: 12, filled: true }))
           : null,
-        left ? h("span", { className: "stk-comp stk-comp-bl" }, left) : null,
-        right ? h("span", { className: "stk-comp stk-comp-br" }, right) : null
+        left.length
+          ? h(
+              "span",
+              { className: "stk-comp-group stk-comp-bl" },
+              left.map((text, at) => h("span", { key: "l" + at, className: "stk-comp" }, text))
+            )
+          : null,
+        right.length
+          ? h(
+              "span",
+              { className: "stk-comp-group stk-comp-br" },
+              right.map((text, at) => h("span", { key: "r" + at, className: "stk-comp" }, text))
+            )
+          : null
       ),
       h(
         "div",
@@ -12538,10 +12552,13 @@ void main() {
               "button",
               {
                 className: tab === "scenes" && media === "videos" ? "stk-active" : "",
-                title: "Scenes",
+                title: "Scenes — click for sort",
                 onClick: () => {
                   setTab("scenes");
                   setMedia("videos");
+                  /* desktop: the icon and the caret are one control, so tapping
+                     the icon is also how you change the sort */
+                  if (desktop) setMenuKind(menuKind === "scenes" ? null : "scenes");
                 },
               },
               h(Icon, { name: "video", size: 21 }),
@@ -12558,6 +12575,12 @@ void main() {
               },
               h(Icon, { name: menuKind === "scenes" ? "chevronUp" : "chevronDown", size: 13 })
             ),
+            tab === "scenes" && media === "videos" &&
+              h(
+                "span",
+                { className: "stk-sort-note" },
+                "sort: " + ((SCENE_SORT_OPTIONS.find((option) => option.key === sort) || {}).label || sort)
+              ),
             menuKind === "scenes" &&
               categoryPopover({
                 options: SCENE_SORT_OPTIONS,
@@ -12597,11 +12620,12 @@ void main() {
               "button",
               {
                 className: tab === "images" ? "stk-active" : "",
-                title: "Images",
+                title: "Images — click for sort",
                 style: prefs && prefs.performerImages === false ? { display: "none" } : null,
                 onClick: () => {
                   setTab("images");
                   setMedia("images");
+                  if (desktop) setMenuKind(menuKind === "images" ? null : "images");
                 },
               },
               h(Icon, { name: "image", size: 21 }),
@@ -12618,6 +12642,12 @@ void main() {
               },
               h(Icon, { name: menuKind === "images" ? "chevronUp" : "chevronDown", size: 13 })
             ),
+            tab === "images" &&
+              h(
+                "span",
+                { className: "stk-sort-note" },
+                "sort: " + ((IMAGE_SORT_OPTIONS.find((option) => option.key === imgSort) || {}).label || imgSort)
+              ),
             menuKind === "images" &&
               categoryPopover({
                 options: IMAGE_SORT_OPTIONS,
