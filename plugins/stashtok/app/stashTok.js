@@ -12414,8 +12414,23 @@ void main() {
         ),
       /* no cover art: the identity block is a plain row -- avatar, then the name,
          one counts line, links. A banner here only pushed the name below the fold. */
-      /* the same back control the player uses: one circle, one size, one corner */
-      h("button", { className: "stk-feed-back stk-back-fixed", onClick: onBack, title: "Back", "aria-label": "Back" }, h(Icon, { name: "back", size: 22 })),
+      /* a real header, not a floating circle: back, the name centred, options —
+         sticky, so scrolling the grid never loses the way out or whose page it is */
+      h(
+        "header",
+        { className: "stk-phead" },
+        h(
+          "button",
+          { className: "stk-phead-back", onClick: onBack, title: "Back", "aria-label": "Back" },
+          h(Icon, { name: "back", size: 20 })
+        ),
+        h("span", { className: "stk-phead-name" }, performer.name || (folder ? "Folder" : "Performer")),
+        h(
+          "button",
+          { className: "stk-phead-more", onClick: () => onMenu && onMenu(), title: "Options", "aria-label": "Options", "aria-haspopup": "menu" },
+          h(Icon, { name: "more", size: 20 })
+        )
+      ),
       h(
         "div",
         { className: "stk-xhead" },
@@ -12423,12 +12438,9 @@ void main() {
         h(
           "div",
           { className: "stk-xid" },
-          h(
-            "div",
-            { className: "stk-xname" },
-            h("span", { className: "stk-xname-text" }, performer.name),
-            favoritesOnly ? h("span", { className: "stk-fav-chip" }, "Favorites") : null
-          ),
+          favoritesOnly
+            ? h("div", { className: "stk-xname" }, h("span", { className: "stk-fav-chip" }, "Favorites"))
+            : null,
           /* one line, never two: "526 scenes, 0 images, 283 markers" -- each count
              still taps through to its own tab */
           h(
@@ -12524,19 +12536,6 @@ void main() {
             },
             h(Icon, { name: "heart", size: 19, filled: !!performer.favorite })
           ),
-          /* one menu in the app: this opens the drawer, which carries the
-             performer's own actions under a "This performer" heading */
-          h(
-            "button",
-            {
-              type: "button",
-              className: "stk-xmore",
-              onClick: () => onMenu && onMenu(),
-              "aria-label": "Menu",
-              "aria-haspopup": "menu",
-            },
-            h(Icon, { name: "menu", size: 20 })
-          )
         )
       ),
 
