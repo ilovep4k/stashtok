@@ -8479,3 +8479,6 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   grid-column: span 2;
   aspect-ratio: 16 / 9 !important;
 }
+
+/* zoomed-out view keeps true shapes, so vertical clips stay tall */
+.stk-view-five .stk-tile { aspect-ratio: auto; }
