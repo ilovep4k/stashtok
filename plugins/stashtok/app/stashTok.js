@@ -3521,6 +3521,7 @@ void main() {
         }
         upStart = performance.now();
         gl.bindTexture(gl.TEXTURE_2D, tex);
+        let usedDirect = false;
         if ((vw <= wanted || FORCE_DIRECT) && direct) {
           /* Nothing to resize, so hand the decoded frame to the GPU directly: one
              GPU-to-GPU copy and no CPU scaling at all. This is the cheap path and
@@ -3532,6 +3533,7 @@ void main() {
           try {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
             if (gl.getError() !== gl.NO_ERROR) throw new Error("video texture refused");
+            usedDirect = true;
           } catch (err) {
             direct = false;
             uploadScaled(texW, texH);
@@ -3546,7 +3548,8 @@ void main() {
           hudInfo.up = hudInfo.up ? hudInfo.up * 0.85 + up * 0.15 : up;
           hudInfo.kind = kind;
           hudInfo.vw = vw; hudInfo.vh = vh; hudInfo.texW = texW; hudInfo.texH = texH;
-          hudInfo.direct = direct;
+          /* the branch that actually ran, not whether direct is still allowed */
+          hudInfo.direct = usedDirect;
           hudInfo.decoded += 1;
           hudTick();
         }
