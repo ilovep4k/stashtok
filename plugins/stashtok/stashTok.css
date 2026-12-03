@@ -7945,6 +7945,14 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   cursor: pointer;
 }
 .stk-scard-more:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+/* the compact shelf card's second line: performer, else the file path */
+.stk-scard-sub { margin-top: 3px; }
+.stk-set-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #8d8d8d;
+}
 .stk-scard-who {
   margin-top: 2px;
   font-size: 11px;

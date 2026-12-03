@@ -274,6 +274,10 @@
     const right = marks("bottomRight");
     const tl = (comp.topLeft || []).indexOf("heart") !== -1 && hearted;
 
+    /* the compact shelf card carries a second line: who is in the scene, or
+       where the file lives — a row of "Scene 22176" cards is unreadable */
+    const sub = who || String(file.path || "");
+
     if (compact) {
       const duration = file.duration ? fmtTime(file.duration) : "";
       return h(
@@ -292,7 +296,8 @@
           "div",
           { className: "stk-scard-row" },
           h("button", { className: "stk-scard-name", onClick: () => onOpen(scene), title }, title)
-        )
+        ),
+        sub ? h("div", { className: "stk-scard-who stk-scard-sub", title: sub }, sub) : null
       );
     }
 
@@ -2543,6 +2548,10 @@
         }
         return {};
       })(),
+      /* Discover's "Creators we think you'll like" shelf: women only unless
+         this server's owner turns it off. A server option, like `customize`,
+         so every device on the instance sees the same shelf. */
+      discoverFemale: raw.discoverFemale !== false,
       /* written by the setup wizard: this *server* has been configured */
       setupDone: raw.setupDone === true,
       /* any key at all means somebody has been here before: an upgraded
@@ -13236,8 +13245,10 @@ void main() {
     );
   }
 
-  function PerformersPage({ onPick, onBack, onOpenTag, initialPerformer, prefs, onProfileOpen, view, onSeeAll, favoritesOnly, onMenu }) {
+  function PerformersPage({ onPick, onBack, onOpenTag, initialPerformer, prefs, cfg, onProfileOpen, view, onSeeAll, favoritesOnly, onMenu }) {
     const isDiscover = view === "discover";
+    /* absent means "default", and the default is on */
+    const femaleOnly = !cfg || cfg.discoverFemale !== false;
     /* the floating settings button sits on top of the profile's own buttons */
     const [rows, setRows] = useState(null);
     const [query, setQuery] = useState("");
@@ -13363,13 +13374,13 @@ void main() {
            studioCount: findStudios(filter: { per_page: 1 }) { count }
            galleryCount: findGalleries(filter: { per_page: 1 }) { count }
            scenesNew: findScenes(filter: { per_page: 14, sort: "created_at", direction: DESC }) {
-             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
+             scenes { id title date created_at paths { screenshot } files { path duration size width height } performers { name } } }
            scenesPlayed: findScenes(filter: { per_page: 14, sort: "last_played_at", direction: DESC }) {
-             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
+             scenes { id title date created_at paths { screenshot } files { path duration size width height } performers { name } } }
            scenesViewed: findScenes(filter: { per_page: 14, sort: "play_count", direction: DESC }) {
-             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
+             scenes { id title date created_at paths { screenshot } files { path duration size width height } performers { name } } }
            scenesRandom: findScenes(filter: { per_page: 14, sort: "random" }) {
-             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
+             scenes { id title date created_at paths { screenshot } files { path duration size width height } performers { name } } }
            performersNew: findPerformers(filter: { per_page: 14, sort: "created_at", direction: DESC }) {
              performers { id name image_path scene_count } }
            performersTop: findPerformers(filter: { per_page: 14, sort: "scenes_count", direction: DESC }) {
@@ -13395,8 +13406,14 @@ void main() {
     useEffect(() => {
       if (query || !isDiscover) return undefined;
       let alive = true;
+      /* "creators we think you'll like" is women only by default; the switch is
+         a server option (Settings → Preferences) because it is a taste of the
+         library, not of the browser */
+      const circleFilter = femaleOnly
+        ? `filter: { per_page: 24, sort: "random" }, performer_filter: { gender: { value_list: [FEMALE], modifier: INCLUDES } }`
+        : `filter: { per_page: 24, sort: "random" }`;
       gql(
-        `query StashTokDiscoverCircles { findPerformers(filter: { per_page: 24, sort: "random" }) {
+        `query StashTokDiscoverCircles { findPerformers(${circleFilter}) {
            performers { id name image_path scene_count favorite } } }`
       )
         .then((data) => alive && setCircles(data.findPerformers.performers))
@@ -13410,7 +13427,7 @@ void main() {
       return () => {
         alive = false;
       };
-    }, [query]);
+    }, [query, femaleOnly]);
 
     /* the Performers page is a dashboard now, shaped like Discover's: one
        document, one round trip, a row per way of looking at the library */
@@ -16955,7 +16972,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
   }
 
   const SETTINGS_GROUPS = [
-    { id: "Preferences", rank: 1, rows: ["feeds", "performer", "genders", "exclude", "customize", "blur", "lock"] },
+    { id: "Preferences", rank: 1, rows: ["feeds", "performer", "genders", "discover", "exclude", "customize", "blur", "lock"] },
     { id: "Activity", rank: 2, rows: ["history"] },
     { id: "App Settings", rank: 2, rows: ["server", "appearance", "navigation", "operations", "about"] },
   ];
@@ -17052,12 +17069,14 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     );
   }
 
-  function SettingsToggleRow({ icon, title, on, onChange }) {
+  function SettingsToggleRow({ icon, title, sub, on, onChange }) {
     return h(
       "div",
       { className: "stk-set-row stk-set-toggle" },
       h("span", { className: "stk-set-icon" }, h(Icon, { name: icon || "info", size: 19 })),
-      h("span", { className: "stk-set-copy" }, h("span", null, title)),
+      h("span", { className: "stk-set-copy" },
+        h("span", null, title),
+        sub ? h("span", { className: "stk-set-sub" }, sub) : null),
       h(PrefToggle, { label: title, on: !!on, onChange })
     );
   }
@@ -17542,7 +17561,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     onDeleteFeed = () => {}, onDraftFeed = () => {}, onBack = () => {},
     feedDraft = null, section = "", onSection = () => {},
     pin, onSetPin = () => {}, onClearPin = () => {}, sfw, onToggleSfw = () => {},
-    prefs = {}, setPref = () => {}, onSetCustomize = () => {}, onOpenHistory, onOpenOps = () => {}, onRunSetup = () => {}, opsBadge = false }) {
+    prefs = {}, setPref = () => {}, onSetCustomize = () => {}, onSetDiscoverFemale = () => {}, onOpenHistory, onOpenOps = () => {}, onRunSetup = () => {}, opsBadge = false }) {
     /* the one settings block stored on the server: mirrored here so a tap shows
        immediately, and re-synced whenever the config comes back */
     const [customDraft, setCustomDraft] = useState(() => (cfg && cfg.customize) || {});
@@ -17575,6 +17594,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       feeds: { icon: "feed", title: "Your Feeds" },
       performer: { icon: "user", title: "Performer Page" },
       genders: { icon: "user", title: "Show performers" },
+      discover: { icon: "heart", title: "Discover creators" },
       exclude: { icon: "tag", title: "Excluded Tags" },
       blur: { icon: "image", title: "Blur Content Thumbnails" },
       lock: { icon: "lock", title: "Privacy Lock" },
@@ -18055,6 +18075,14 @@ function TagsPage({ onPick, onMarkers, onBack }) {
 
     function renderRow(id) {
       const meta = rowById[id] || { icon: "info", title: id };
+      if (id === "discover") {
+        return h(SettingsToggleRow, {
+          key: id, icon: meta.icon, title: meta.title,
+          sub: cfg.discoverFemale === false ? "All genders" : "Female only",
+          on: cfg.discoverFemale !== false,
+          onChange: (value) => onSetDiscoverFemale(value),
+        });
+      }
       if (id === "genders") {
         return h(SettingsChoiceRow, {
           key: id, icon: meta.icon, title: meta.title,
@@ -19064,6 +19092,13 @@ function TagsPage({ onPick, onMarkers, onBack }) {
             try { console.warn("StashTok: customize save failed", err); } catch (e) { /* ignore */ }
           });
       },
+      [reloadCfg]
+    );
+
+    /* the Discover shelf is server state too, for the same reason: it is a fact
+       about the library, not about this browser */
+    const setDiscoverFemale = useCallback(
+      (value) => writeServerSettings({ discoverFemale: !!value }).then(() => reloadCfg()).catch(() => undefined),
       [reloadCfg]
     );
 
@@ -20297,6 +20332,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         onMenu: () => setNavOpen(true),
         initialPerformer: performerFilter,
         prefs,
+        cfg,
         favoritesOnly: favOnlyProfile,
       });
     } else if (tab === "discover") {
@@ -20309,6 +20345,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         onMenu: () => setNavOpen(true),
         initialPerformer: performerFilter,
         prefs,
+        cfg,
         favoritesOnly: favOnlyProfile,
         onSeeAll: () => {
           setPerformerFilter(null);
@@ -20541,6 +20578,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           prefs,
           setPref,
           onSetCustomize: setCustomize,
+          onSetDiscoverFemale: setDiscoverFemale,
           feeds,
           section: settingsRoute,
           onSection: openSection,
