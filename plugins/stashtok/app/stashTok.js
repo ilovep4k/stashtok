@@ -166,6 +166,8 @@
     gallery: "M4 4.6h6.4v6.4H4zM13.6 4.6H20v6.4h-6.4zM4 13.6h6.4V20H4zM13.6 13.6H20V20h-6.4z",
     /* two tall panels: the two-up scene view */
     cards: "M4.2 5.5h6.2v13H4.2zM13.6 5.5h6.2v13h-6.2z",
+    /* a 2x2 tile grid: the grid view button, the opposite of cards */
+    grid: "M4 4.6h6.4v6.4H4zM13.6 4.6H20v6.4h-6.4zM4 13.6h6.4V20H4zM13.6 13.6H20V20h-6.4z",
     chapter: "M6.5 4.5h11v15.2l-5.5-3.9-5.5 3.9V4.5z",
     video: "M3.5 6.5h11.5v11H3.5zM15 10.2l5.5-2.7v9l-5.5-2.7",
     music: "M9 18.5V7.2l10-2v11.1M9 18.5a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 0 1 4.8 0zM19 16.3a2.4 2.4 0 1 1-4.8 0 2.4 2.4 0 0 1 4.8 0z",
@@ -6555,7 +6557,7 @@ void main() {
            the scrub bar is, because that is the only thing that shows a frame */
         onScrubTouch = (event) => {
           const el = event.target && event.target.closest &&
-            event.target.closest(".stk-timeline, .stk-scrub, .stk-contact-cell, .stk-contact");
+            event.target.closest(".stk-timeline, .stk-scrub");
           if (!el) return;
           document.removeEventListener("pointerdown", onScrubTouch, true);
           loadSheet();
@@ -11215,108 +11217,6 @@ void main() {
       .catch(() => null);
   }
 
-  /* A 3x4 contact sheet built from the sprite Stash already rendered: twelve frames
-     at even marks, no new assets and no ffmpeg calls. */
-  function ContactSheet({ scene, duration, onClose, onPick }) {
-    const [tiles, setTiles] = useState(null);
-    /* re-fit when the viewport changes: rotating the phone or resizing the window
-       must re-run the width/height fit, not leave the old tile size behind */
-    const [, setFitTick] = useState(0);
-    useEffect(() => {
-      const onResize = () => setFitTick((n) => n + 1);
-      window.addEventListener("resize", onResize);
-      window.addEventListener("orientationchange", onResize);
-      return () => {
-        window.removeEventListener("resize", onResize);
-        window.removeEventListener("orientationchange", onResize);
-      };
-    }, []);
-    const COLS = 3;
-    const ROWS = 4;
-
-    useEffect(() => {
-      let alive = true;
-      if (!scene) return undefined;
-      const total = Number(duration) || Number((scene.files && scene.files[0] && scene.files[0].duration) || 0);
-      fetchSpriteCues(scene).then((sheet) => {
-        if (!alive) return;
-        const count = COLS * ROWS;
-        const out = [];
-        for (let i = 0; i < count; i += 1) {
-          const at = total ? ((i + 0.5) / count) * total : 0;
-          if (sheet) {
-            const cue = sheet.cues.find((c) => at >= c.start && at < c.end) || sheet.cues[Math.min(sheet.cues.length - 1, Math.floor((i / count) * sheet.cues.length))];
-            out.push({ at, cue, sheet });
-          } else {
-            out.push({ at, cue: null, sheet: null });
-          }
-        }
-        setTiles(out);
-      });
-      return () => {
-        alive = false;
-      };
-    }, [scene && scene.id, duration]);
-
-    /* the sheet fills the viewport: grow until width or height binds, whichever
-       comes first. No fixed pixel cap -- a 3x4 grid is always 3 wide and 4 tall,
-       so the tile is the smaller of the two fits. */
-    const vw = (typeof window !== "undefined" ? window.innerWidth : 380) || 380;
-    const vh = (typeof window !== "undefined" ? window.innerHeight : 700) || 700;
-    const GAP = 6;
-    const PAD_X = 16;            /* .stk-sheet padding: 14px 16px */
-    const PAD_Y = 14;
-    const HEAD = 46;             /* title row + its margin */
-    const boxW = vw * 0.8 - PAD_X * 2;
-    const boxH = vh * 0.8 - HEAD - PAD_Y * 2;
-    const byWidth = Math.floor((boxW - GAP * (COLS - 1)) / COLS);
-    const byHeight = Math.floor((boxH - GAP * (ROWS - 1)) / ROWS / 0.5625);
-    const TILE = Math.max(64, Math.min(byWidth, byHeight));
-    return h(
-      Dialog,
-      { title: "Contact sheet", className: "stk-contact-sheet", onClose },
-        !tiles
-          ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
-          : h(
-              "div",
-              { className: "stk-contact-grid", style: { gridTemplateColumns: `repeat(${COLS}, ${TILE}px)` } },
-              tiles.map((tile, index) => {
-                const scale = tile.cue ? TILE / tile.cue.w : 1;
-                return h(
-                  "button",
-                  {
-                    key: index,
-                    className: "stk-contact-cell",
-                    title: "Jump to " + fmtTime(tile.at),
-                    onClick: () => {
-                      if (onPick) onPick(tile.at);
-                      else onClose();
-                    },
-                    style: { width: TILE + "px", height: Math.round(TILE * 0.5625) + "px" },
-                  },
-                  tile.cue
-                    ? h("div", {
-                        className: "stk-contact-img",
-                        style: {
-                          width: TILE + "px",
-                          height: Math.round(tile.cue.h * scale) + "px",
-                          backgroundImage: `url("${tile.sheet.src}")`,
-                          backgroundSize: `${Math.round(tile.sheet.sheetW * scale)}px ${Math.round(tile.sheet.sheetH * scale)}px`,
-                          backgroundPosition: `-${Math.round(tile.cue.x * scale)}px -${Math.round(tile.cue.y * scale)}px`,
-                        },
-                      })
-                    : h("img", {
-                        className: "stk-contact-img",
-                        alt: "",
-                        src: `/scene/${tile.sheet ? scene.id : scene.id}/screenshot?t=${Math.round(tile.at)}`,
-                      }),
-                  h("span", { className: "stk-contact-at" }, fmtTime(tile.at))
-                );
-              })
-            )
-    );
-  }
-
   /* which clip the user just opened: coming back should land the keyboard cursor on it */
   let lastOpenedSceneId = "";
   /* The clip a grid just opened, with the exact list behind it. Opening a clip goes
@@ -11324,63 +11224,6 @@ void main() {
      which only knows the performer name and the scene id -- so without this the feed
      rebuilt itself from a fresh query and a swipe left the grid's order entirely. */
   let gridPlay = null;
-
-  /* ---- dense profile grid (the ▦/▥ button) ---------------------------- *
-   * The dense grid is a masonry of flex columns built here rather than CSS
-   * multicol: `column-count` measured fine in Chrome but on iPad Safari the
-   * columns after the first two never painted, and its vertical gutter lived on
-   * `margin-bottom` while the column gutter came from `gap`, so the two could
-   * never match. Every tile is placed in the currently shortest column using the
-   * clip's own aspect ratio, and one gap value governs both axes. */
-  const DENSE_GAP = 8;
-  /* how much of a portrait clip's height we can give back to the grid */
-  const PORTRAIT_CROP = 0.1;
-
-  function denseColumns() {
-    const w = (typeof window !== "undefined" && window.innerWidth) || 1024;
-    /* wide screens get more of the smaller tiles per row -- the toggle used to be
-       a fixed 5, which painted 300 px tiles on a desktop */
-    if (w >= 1500) return 8;
-    if (w >= 1200) return 7;
-    if (w >= 900) return 6;
-    /* an iPad is 5 across in both orientations — that is the view this button is
-       for. Only a phone shrinks it, where 5 columns would be thumbnails. */
-    if (w >= 560) return 5;
-    if (w >= 420) return 4;
-    return 3;
-  }
-
-  /* width/height of the box a tile draws. Portrait clips lose 10% of their height
-     (5% off the top and bottom, since the art fills the box); landscape clips keep
-     their true ratio because their cover art is the point. */
-  function tileRatio(file) {
-    const w = Number(file && file.width) || 0;
-    const h = Number(file && file.height) || 0;
-    if (!w || !h) return 9 / 16;
-    return h > w ? w / (h * (1 - PORTRAIT_CROP)) : w / h;
-  }
-
-  function denseLayout(tiles, ratioAt, cols) {
-    const buckets = [];
-    const heights = [];
-    for (let i = 0; i < cols; i += 1) {
-      buckets.push([]);
-      heights.push(0);
-    }
-    tiles.forEach((tile, index) => {
-      let target = 0;
-      for (let i = 1; i < cols; i += 1) if (heights[i] < heights[target] - 0.01) target = i;
-      buckets[target].push(tile);
-      const ratio = ratioAt(index) || 9 / 16;
-      // heights in units of one column width, so an even column width is all it needs
-      heights[target] += 1000 / ratio + DENSE_GAP;
-    });
-    return h(
-      "div",
-      { className: "stk-grid-5" },
-      buckets.map((bucket, index) => h("div", { key: index, className: "stk-col" }, bucket))
-    );
-  }
 
   function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, onMenu, prefs, favoritesOnly }) {
     /* this page gets no desktop prop, so it asks the window itself when the
@@ -11573,16 +11416,6 @@ void main() {
     const [favFirst, setFavFirst] = useState(() => readPinned(favKey, false));
     /* which category's caret menu is open: null | "scenes" | "images" */
     const [menuKind, setMenuKind] = useState(null);
-    const [density, setDensity] = useState(() => {
-      /* the ▦/▥ choice is a habit, not a per-visit decision: remember it */
-      try {
-        return window.localStorage.getItem("stashTok.gridDensity") === "5" ? 5 : 3;
-      } catch (e) {
-        return 3;
-      }
-    });
-    /* three views, one control: three across, five across, cards. The search box
-       filters what is already on the page (file name, title, tags, performers). */
     /* the big title scrolls; the header's copy fades in once it has gone under */
     const titleRef = useRef(null);
     const [titleStuck, setTitleStuck] = useState(false);
@@ -11625,33 +11458,27 @@ void main() {
         /* ignore */
       }
     }
+    /* two views, one control: the grid, or cards. A saved "three"/"five" from the
+       old three-way toggle folds into "grid", so an upgrade never lands on a view
+       that no longer exists. */
     const [view, setView] = useState(() => {
       try {
-        const saved = window.localStorage.getItem("stashTok.view.v1");
-        if (saved === "five" || saved === "card" || saved === "three") return saved;
+        return window.localStorage.getItem("stashTok.view.v1") === "card" ? "card" : "grid";
       } catch (error) {
         /* ignore */
       }
-      return "three";
+      return "grid";
     });
-    function applyView(next) {
+    function pickView(next) {
       setView(next);
-      setPairView(next === "card");
-      setDensity(next === "five" ? 5 : 3);
       try {
         window.localStorage.setItem("stashTok.view.v1", next);
-        window.localStorage.setItem("stashTok.pairView", next === "card" ? "1" : "0");
-        window.localStorage.setItem("stashTok.gridDensity", next === "five" ? "5" : "3");
       } catch (error) {
         /* ignore */
       }
     }
-    useEffect(() => {
-      applyView(view);
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
     function cycleView() {
-      applyView(view === "three" ? "five" : view === "five" ? "card" : "three");
+      pickView(view === "grid" ? "card" : "grid");
     }
     function matchesMediaQuery(row) {
       const term = mediaQuery.trim().toLowerCase();
@@ -11670,51 +11497,11 @@ void main() {
       return hay.indexOf(term) !== -1;
     }
 
-    const [cols, setCols] = useState(denseColumns);
-    useEffect(() => {
-      function onResize() {
-        setCols(denseColumns());
-      }
-      window.addEventListener("resize", onResize);
-      return () => window.removeEventListener("resize", onResize);
-    }, []);
-    function pickDensity(next) {
-      setDensity(next);
-      try {
-        window.localStorage.setItem("stashTok.gridDensity", String(next));
-      } catch (e) {
-        /* ignore quota errors */
-      }
-    }
-    /* the two-up scene view: a card per clip with who and what under it, for
-       reading a long filmography instead of scanning faces. Remembered like the
-       tile density, because which one you want is a habit, not a per-visit call. */
-    const [pairView, setPairView] = useState(() => {
-      try {
-        return window.localStorage.getItem("stashTok.pairView") === "1";
-      } catch (e) {
-        return false;
-      }
-    });
-    function togglePairView() {
-      setPairView((cur) => {
-        const next = !cur;
-        try {
-          window.localStorage.setItem("stashTok.pairView", next ? "1" : "0");
-        } catch (e) {
-          /* ignore quota errors */
-        }
-        return next;
-      });
-    }
     const [folderPick, setFolderPick] = useState(null);
     /* opt-in hover preview (Settings → Performer page); off = tiles never mount a video */
     const hoverOn = !!(prefs && prefs.hoverPreview);
     const [hoverScene, setHoverScene] = useState(null);
     const [sel, setSel] = useState(-1);
-    /* long press = contact sheet instead of opening the clip */
-    const [contactScene, setContactScene] = useState(null);
-    const holdRef = useRef({ timer: 0, fired: false });
 
     /* coming back from a clip: put the cursor on the tile that was opened */
     useEffect(() => {
@@ -12158,14 +11945,12 @@ void main() {
           openScene(target);
           return;
         }
-        /* the dense grid is JS-packed, so its column count is known, not read back
-           from grid-template-columns (a masonry has no rows to stride by anyway —
-           up/down step a whole column's worth of tiles) */
-        const stride = density === 5 ? cols : (() => {
-          const grid = document.querySelector(".stk-page .stk-grid-3");
-          if (!grid) return 3;
-          return getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 3;
-        })();
+        /* the grid is plain CSS, so its column count is read back rather than
+           assumed: a narrow window reflows to fewer columns */
+        const grid = document.querySelector(".stk-page .stk-grid-3");
+        const stride = grid
+          ? getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 3
+          : 3;
         let next = sel;
         if (event.key === "ArrowRight") next = sel < 0 ? 0 : Math.min(total - 1, sel + 1);
         else if (event.key === "ArrowLeft") next = sel < 0 ? 0 : Math.max(0, sel - 1);
@@ -12174,13 +11959,13 @@ void main() {
         else return;
         event.preventDefault();
         setSel(next);
-        /* look the tile up by index: the dense grid's DOM order is column-major */
+        /* look the tile up by index rather than by scroll position */
         const node = document.querySelector('.stk-page .stk-tile[data-idx="' + next + '"]');
         if (node && node.scrollIntoView) node.scrollIntoView({ block: "nearest" });
       }
       window.addEventListener("keydown", onKey);
       return () => window.removeEventListener("keydown", onKey);
-    }, [sel, scenes, folderPick, onBack, density, cols]);
+    }, [sel, scenes, folderPick, onBack]);
 
     if (error) {
       return h("div", { className: "stk-page" }, h("div", { className: "stk-state" }, h("p", null, error)));
@@ -12241,13 +12026,9 @@ void main() {
           .map((value) => String(value || "").trim())
           .filter(Boolean)
           .join(" | ");
-    const gridClass = density === 5 ? "stk-grid-5" : "stk-grid-3";
-    /* dense mode packs the same tiles into JS-balanced columns; normal mode keeps
-       the 3-across grid. `ratios` is optional: a branch that knows its aspect
-       ratios (scenes do) gets a properly balanced masonry, the rest fall back to 9:16. */
-    function gridWrap(tiles, ratios) {
-      if (density !== 5) return h("div", { className: gridClass }, tiles);
-      return denseLayout(tiles, (index) => (ratios && ratios[index]) || 0, cols);
+    /* one grid for every tab: 3 across, square-ish tiles, CSS only */
+    function gridWrap(tiles) {
+      return h("div", { className: "stk-grid-3" }, tiles);
     }
 
     const sortLabel = (SCENE_SORTS.find((entry) => entry[0] === sort) || SCENE_SORTS[0])[1];
@@ -12695,9 +12476,7 @@ void main() {
       "div",
       {
         className:
-          "stk-page stk-profile" +
-          (view === "five" ? " stk-view-five" : "") +
-          (fitMode === "fit" ? " stk-fit" : ""),
+          "stk-page stk-profile" + (fitMode === "fit" ? " stk-fit" : ""),
         style: { padding: 0 },
         ref: pageRef,
         onScroll: (event) => {
@@ -13063,7 +12842,7 @@ void main() {
                   cycleView();
                 },
               },
-              h(Icon, { name: view === "card" ? "cards" : view === "five" ? "gallery" : "grid", size: 18 })
+              h(Icon, { name: view === "card" ? "cards" : "grid", size: 18 })
             ),
             viewMenu &&
               h(
@@ -13115,8 +12894,7 @@ void main() {
               ? scenes.filter((scene) => (prettyPath(((scene.files && scene.files[0]) || {}).path) || "(root)") === folderPick)
               : scenes
             ).filter(matchesMediaQuery);
-            const ratios = list.map((scene) => tileRatio((scene.files && scene.files[0]) || {}));
-            if (pairView) {
+            if (view === "card") {
               /* card view: one SceneCard per clip, as many across as the window
                  fits. The performer variant drops the username row. */
               return h(
@@ -13137,7 +12915,6 @@ void main() {
                       setSel(pairIndex);
                       openScene(row);
                     },
-                    onMore: (row) => setContactScene(row),
                   })
                 )
               );
@@ -13152,26 +12929,7 @@ void main() {
                     (sel === tileIndex ? " stk-sel" : ""),
                   "data-scene": scene.id,
                   "data-idx": tileIndex,
-                  /* portrait clips give back 10% of their height to the grid; a
-                     landscape clip keeps its true ratio so the cover is not cut */
-                  style: density === 5 ? { aspectRatio: String(ratios[tileIndex]) } : undefined,
-                  onPointerDown: () => {
-                    holdRef.current.fired = false;
-                    window.clearTimeout(holdRef.current.timer);
-                    holdRef.current.timer = window.setTimeout(() => {
-                      holdRef.current.fired = true;
-                      setContactScene(scene);
-                    }, 380);
-                  },
-                  onPointerUp: () => window.clearTimeout(holdRef.current.timer),
-                  onPointerLeave: () => window.clearTimeout(holdRef.current.timer),
-                  onPointerCancel: () => window.clearTimeout(holdRef.current.timer),
                   onClick: () => {
-                    window.clearTimeout(holdRef.current.timer);
-                    if (holdRef.current.fired) {
-                      holdRef.current.fired = false;
-                      return;
-                    }
                     setSel(tileIndex);
                     openScene(scene);
                   },
@@ -13196,7 +12954,7 @@ void main() {
               );
             });
             return [
-              gridWrap(tiles, ratios),
+              gridWrap(tiles),
               favoritesOnly && tiles.length === 0
                 ? h("p", { className: "stk-sub stk-fav-none" }, "No favorited scenes for this performer yet.")
                 : null,
@@ -13341,18 +13099,6 @@ void main() {
           setImages((cur) => cur.map((row) => (String(row.id) === String(id) ? Object.assign({}, row, patch) : row)));
         },
       }),
-      contactScene &&
-        h(ContactSheet, {
-          scene: contactScene,
-          duration: Number((contactScene.files && contactScene.files[0] && contactScene.files[0].duration) || 0),
-          onClose: () => setContactScene(null),
-          onPick: (at) => {
-            const scene = contactScene;
-            lastOpenedSceneId = String(scene && scene.id);
-            setContactScene(null);
-            if (scene && onPlay) onPlay({ sceneId: scene.id, startAt: at, tab: "performers", sort });
-          },
-        })
     );
   }
 

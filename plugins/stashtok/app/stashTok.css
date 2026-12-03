@@ -559,9 +559,8 @@
 }
 @keyframes stk-rise { from { transform: translateY(30px); opacity: .6; } to { transform: none; opacity: 1; } }
 /* Desktop: the sheet is a floating modal, not a phone drawer. A full-bleed
-   panel 1440 px wide reads as a page, not as something you opened over the
-   clip. The contact sheet keeps its own inset/fit-content rules. */
-.stk-desktop .stk-sheet:not(.stk-contact-sheet) {
+   panel 1440 px wide reads as a page, not as something you opened over the clip. */
+.stk-desktop .stk-sheet {
   left: 50%;
   right: auto;
   top: 50%;
@@ -1181,45 +1180,6 @@
 }
 .stk-sort-menu .stk-sort-on { background: #ff2d55; border-color: #ff2d55; color: #fff; }
 .stk-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-
-/* 5-across profile density: a masonry of flex columns, built in JS.
-   CSS multicol (`column-count: 5`) measured correctly in Chrome, but on iPad Safari
-   the columns past the first two never painted, and its gutters disagreed: the
-   column gap came from `gap` while the vertical one came from `margin-bottom`, so
-   they could never match. One gap value now governs both axes. */
-.stk-grid-5 {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 8px 8px 16px;
-}
-.stk-grid-5 .stk-col {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1 1 0;
-  min-width: 0;
-}
-.stk-grid-5 .stk-tile {
-  display: block;
-  width: 100%;
-  margin: 0;
-  /* content-visibility:auto inside the grid is the other half of the blank-column
-     bug; a few hundred 9:16 tiles do not need it */
-  content-visibility: visible;
-  contain-intrinsic-size: auto;
-}
-.stk-grid-5 .stk-tile-dur { font-size: 9px; padding: 1px 3px; }
-/* a masonry of five columns plus a per-tile rise reads as jitter, and until each
-   tile's stagger lands it sits 12 px low and 1% small — which is exactly what made
-   the dense gutters look uneven. This grid appears at once; only the press feedback
-   keeps its transition. */
-body.stk-anim .stk-grid-5 .stk-tile {
-  opacity: 1;
-  transform: none;
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
-  will-change: auto;
-}
 
 .stk-tile-heart {
   position: absolute;
@@ -3230,56 +3190,6 @@ img.stk-scrub-cell {
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 999px;
   padding: 2px 7px;
-}
-
-/* ---- long-press contact sheet (3x4 from the scrubber sprites) ---- */
-.stk-sheet.stk-contact-sheet {
-  /* centred in the viewport with a 10% gutter all round, never clipped at an edge.
-     The sheet hugs its grid: the JS picks the largest tile that fits width or
-     height, whichever binds first, so no fixed max-width. */
-  position: fixed;
-  inset: 10%;
-  margin: auto;
-  width: fit-content;
-  max-width: none;
-  height: fit-content;
-  max-height: 100%;
-  overflow: auto;
-}
-.stk-contact-grid {
-  display: grid;
-  /* columns come from the JS tile size; one gap governs both axes so the
-     gutters between columns and the valleys between rows are identical */
-  gap: 6px;
-  justify-content: center;
-  padding: 2px 0 4px;
-}
-.stk-contact-cell {
-  position: relative;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  cursor: pointer;
-  border-radius: 6px;
-  overflow: hidden;
-  background: #000;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-.stk-contact-img {
-  display: block;
-  background-repeat: no-repeat;
-  object-fit: cover;
-  width: 100%;
-}
-.stk-contact-at {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
-  color: #fff;
-  background: rgba(0, 0, 0, 0.66);
-  border-radius: 3px;
-  padding: 0 3px;
 }
 
 /* ---- folder tree ---- */
@@ -7967,8 +7877,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-scard { display: flex; flex-direction: column; min-width: 0; }
 .stk-pair-grid > .stk-scard,
 .stk-grid > .stk-scard,
-.stk-grid-3 > .stk-scard,
-.stk-grid-5 > .stk-scard { width: 100%; }
+.stk-grid-3 > .stk-scard { width: 100%; }
 .stk-scard-hero {
   position: relative;
   display: block;
@@ -8336,13 +8245,6 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 .stk-tabtool:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
 .stk-tabtool-on { background: rgba(254, 44, 85, 0.2); color: #fff; }
 
-/* five across, for scenes and images alike */
-.stk-view-five .stk-grid-3 {
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--stk-grid-gap, 5px);
-  padding: var(--stk-grid-gap, 5px);
-}
-
 /* tabs hug the left, tools take the right */
 .stk-tabbar .stk-cat { flex: 0 0 auto; }
 .stk-tabbar { gap: 10px; }
@@ -8417,7 +8319,7 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 .stk-tabbar { align-items: center; padding-bottom: 8px; }
 
 /* ---- one grid language: square tiles, rounded, roomy gutters ----------- */
-.stk-grid-3, .stk-grid-5, .stk-grid {
+.stk-grid-3, .stk-grid {
   gap: var(--stk-grid-gap, 8px);
   padding: var(--stk-grid-gap, 8px);
 }
@@ -8479,9 +8381,6 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   grid-column: span 2;
   aspect-ratio: 16 / 9 !important;
 }
-
-/* zoomed-out view keeps true shapes, so vertical clips stay tall */
-.stk-view-five .stk-tile { aspect-ratio: auto; }
 
 /* ---- portrait crop ----------------------------------------------------- */
 .stk-crop-scrim {

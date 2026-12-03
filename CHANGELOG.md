@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.14 - 2026-12-02
+
+- **Two views, one button.** The performer page keeps the grid and the cards;
+  the five-across masonry is gone, along with its column-count code and the
+  `stk-view-five` / `stk-grid-5` rules. A saved `three` / `five` folds into the
+  grid, so an upgrade never lands on a view that no longer exists.
+- **The long-press contact sheet is gone.** A tile press now only opens the
+  clip; the 3x4 sheet, its sprite-cue reader, its component and its CSS are removed.
+  (The scrubber's sprite index and its timeline hover are untouched.)
+- The view button finally draws a grid glyph instead of falling back to the
+  info icon, which is why both tabbar buttons looked alike.
+
 ## 0.2.13 - 2026-12-02
 
 - **Two more doses, same mechanism.** *Your rated scenes — 1 in every N clips*
