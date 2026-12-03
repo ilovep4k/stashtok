@@ -3413,6 +3413,17 @@ void main() {
       const FORCE_DIRECT = (() => {
         try { return /(^|[?&])vrdirect=1/.test(window.location.search); } catch (e) { return false; }
       })();
+      /* ?vrtex=1024 overrides the texture width, so a device can be measured at
+         several sizes without a rebuild. The upload target is what changes here,
+         not the frame that is read out of the decoder, which is why a smaller
+         target is not expected to save much - that is exactly the thing worth
+         measuring rather than arguing about. */
+      const TEX_OVERRIDE = (() => {
+        try {
+          const m = /(^|[?&])vrtex=(\d+)/.exec(window.location.search);
+          return m ? Math.max(256, Math.min(8192, Number(m[2]))) : 0;
+        } catch (e) { return 0; }
+      })();
       let hud = null;
       const hudInfo = { kind: "", vw: 0, vh: 0, texW: 0, texH: 0, direct: true, up: 0, decoded: 0, since: 0 };
       const hudTick = () => {
@@ -3429,7 +3440,8 @@ void main() {
         hud.textContent =
           hudInfo.kind + " " + hudInfo.vw + "x" + hudInfo.vh + " -> " + hudInfo.texW + "x" + hudInfo.texH +
           (hudInfo.direct ? " direct" : " via canvas") + "\n" +
-          "render " + canvas.width + "x" + canvas.height + " @dpr " + dprNow.toFixed(2) + "\n" +
+          "render " + canvas.width + "x" + canvas.height + " @dpr " + dprNow.toFixed(2) +
+          (TEX_OVERRIDE ? " tex=" + TEX_OVERRIDE : "") + "\n" +
           "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
           "copy+paint " + hudInfo.up.toFixed(1) + " ms/frame\n" +
           "buffered " + buf;
@@ -3518,6 +3530,7 @@ void main() {
         let wanted = Math.max(720, Math.min(maxTex, Math.round(w * 1.15 * 3)));
         /* a phone gets 2K and no more: see VR_PHONE_MAX_W */
         if (coarse) wanted = Math.min(wanted, VR_PHONE_MAX_W);
+        if (TEX_OVERRIDE) wanted = TEX_OVERRIDE;
         const texW = Math.min(vw, wanted);
         const texH = Math.max(2, Math.round((texW * vh) / Math.max(1, vw)));
         const master = videoRef.current;
