@@ -399,13 +399,17 @@
   /** lazy thumbnail: a CSS background-image is fetched immediately even when the card
       is far off screen; a real <img> with loading=lazy never even requests it. */
   function Thumb({ src, className }) {
-    /* Only the window around the viewport holds an image. `loading=lazy` stops
-       far tiles from being requested, but nothing ever released them again: a
-       500-tile page kept ~42 decoders and their decoded bitmaps alive, and a
-       long scroll accumulated hundreds. This drops the src two screens away and
-       re-attaches it on the way back (the HTTP cache makes that cheap). */
+    /* Gray while it loads, faded in when it lands, and a look-ahead window:
+       what is on screen plus the next few off-screen — enough that a scroll
+       never shows an empty tile — with everything further than that released.
+       `loading=lazy` alone never released anything, so a long page kept every
+       decoder alive. */
     const ref = useRef(null);
     const [near, setNear] = useState(false);
+    const [loaded, setLoaded] = useState(false);
+    useEffect(() => {
+      setLoaded(false);
+    }, [src]);
     useEffect(() => {
       const el = ref.current;
       if (!el) return undefined;
@@ -414,7 +418,8 @@
         return undefined;
       }
       const io = new IntersectionObserver((entries) => setNear(entries[0].isIntersecting), {
-        rootMargin: "200% 0px 200% 0px",
+        /* ~3 rows of look-ahead below, half a screen of keep-alive above */
+        rootMargin: "60% 0px 520px 0px",
         threshold: 0,
       });
       io.observe(el);
@@ -423,12 +428,14 @@
     if (!src) return null;
     return h("img", {
       ref,
-      className: "stk-thumb" + (className ? " " + className : ""),
+      className:
+        "stk-thumb" + (className ? " " + className : "") + (loaded ? " stk-thumb-on stk-thumb-loaded" : ""),
       src: near ? src : undefined,
       alt: "",
       loading: "lazy",
       decoding: "async",
       draggable: false,
+      onLoad: () => setLoaded(true),
     });
   }
 

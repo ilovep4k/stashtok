@@ -8468,3 +8468,8 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 }
 .stk-vmenu-row:hover { background: rgba(255, 255, 255, 0.08); }
 .stk-vmenu-row.stk-on { color: #fff; background: rgba(254, 44, 85, 0.18); }
+
+/* gray until the image arrives, then a short fade: no empty black holes */
+.stk-thumb { background: #1f1f1f; opacity: 0; transition: opacity 180ms ease; }
+.stk-thumb.stk-thumb-on { opacity: 1; }
+.stk-tile, .stk-tile-photo, .stk-account-photo, .stk-cover { background-color: #1f1f1f; }
