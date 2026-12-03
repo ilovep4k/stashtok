@@ -222,6 +222,26 @@
     bottomRight: ["duration"],
   };
 
+  /* "1920x1080" is a spec sheet; a streaming app says 1080p. Long edge names the
+     UHD tiers, short edge names the rest, and the 2:1 VR shapes get their own
+     badge instead of a number nothing else uses. */
+  function qualityLabel(file) {
+    const w = Number(file && file.width) || 0;
+    const h = Number(file && file.height) || 0;
+    if (!w || !h) return "";
+    const ratio = w / h;
+    if (ratio > 3.7) return "360°";
+    if (Math.abs(ratio - 2) <= 0.08 && w >= 2400) return "VR";
+    const long = Math.max(w, h);
+    if (long >= 4320) return "8K";
+    if (long >= 2880) return "5K";
+    if (long >= 2160) return "4K";
+    const short = Math.min(w, h);
+    const tiers = [1080, 720, 640, 540, 480, 360, 320, 240];
+    const fit = tiers.filter((tier) => short >= tier - 20)[0];
+    return (fit || short) + "p";
+  }
+
   function SceneCard({ scene, onOpen, onMore, showPerformer = true, fields }) {
     const file = (scene.files && scene.files[0]) || {};
     const comp = fields || CARD_COMPLICATIONS;
@@ -236,7 +256,7 @@
        half the library */
     const nameDate = (String(file.path || "").match(/(20\d{2}-\d{2}-\d{2})/) || [])[1] || "";
     const mark = (id) => {
-      if (id === "resolution") return file.width && file.height ? file.width + "×" + file.height : "";
+      if (id === "resolution") return qualityLabel(file);
       if (id === "date") return shortDate(scene.date || scene.created_at || "") || shortDate(nameDate);
       if (id === "size") return file.size ? fmtBytes(file.size) : "";
       if (id === "duration") return file.duration ? fmtTime(file.duration) : "";
@@ -281,8 +301,8 @@
             )
           : null
       ),
-      showPerformer
-        ? h("div", { className: "stk-scard-who" }, who || (scene.studio && scene.studio.name) || "")
+      showPerformer && (who || (scene.studio && scene.studio.name))
+        ? h("div", { className: "stk-scard-who" }, who || (scene.studio && scene.studio.name))
         : null
     );
   }
@@ -12717,7 +12737,13 @@ void main() {
                   h(SceneCard, {
                     key: scene.id,
                     scene,
-                    showPerformer: !performer,
+                    /* under a performer page the name is redundant — unless this
+                       clip is someone else's (a collab), which is exactly when
+                       you need to see it */
+                    showPerformer: !performer || (() => {
+                      const names = (scene.performers || []).map((row) => row.name).filter(Boolean);
+                      return names.length > 1 || (names.length === 1 && names[0] !== performer.name);
+                    })(),
                     onOpen: (row) => {
                       setSel(pairIndex);
                       openScene(row);
@@ -13213,13 +13239,13 @@ void main() {
            studioCount: findStudios(filter: { per_page: 1 }) { count }
            galleryCount: findGalleries(filter: { per_page: 1 }) { count }
            scenesNew: findScenes(filter: { per_page: 14, sort: "created_at", direction: DESC }) {
-             scenes { id title paths { screenshot } files { duration } } }
+             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
            scenesPlayed: findScenes(filter: { per_page: 14, sort: "last_played_at", direction: DESC }) {
-             scenes { id title paths { screenshot } files { duration } } }
+             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
            scenesViewed: findScenes(filter: { per_page: 14, sort: "play_count", direction: DESC }) {
-             scenes { id title paths { screenshot } files { duration } } }
+             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
            scenesRandom: findScenes(filter: { per_page: 14, sort: "random" }) {
-             scenes { id title paths { screenshot } files { duration } } }
+             scenes { id title date created_at paths { screenshot } files { duration size width height } performers { name } } }
            performersNew: findPerformers(filter: { per_page: 14, sort: "created_at", direction: DESC }) {
              performers { id name image_path scene_count } }
            performersTop: findPerformers(filter: { per_page: 14, sort: "scenes_count", direction: DESC }) {
@@ -14766,7 +14792,7 @@ void main() {
           `query StashTokFavoriteRow($sort: String!, $dir: SortDirectionEnum!) {
             findScenes(scene_filter: { rating100: { value: 0, modifier: GREATER_THAN } },
                        filter: { per_page: 20, sort: $sort, direction: $dir }) {
-              scenes { id title rating100 paths { screenshot preview } performers { id name } files { duration size } }
+              scenes { id title date created_at rating100 paths { screenshot preview } performers { id name } files { duration size width height } }
             }
           }`,
           { sort: row.sort, dir: row.direction }
