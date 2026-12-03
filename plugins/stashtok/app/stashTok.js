@@ -3443,12 +3443,29 @@ void main() {
           "render " + canvas.width + "x" + canvas.height + " @dpr " + dprNow.toFixed(2) +
           (TEX_OVERRIDE ? " tex=" + TEX_OVERRIDE : "") + "\n" +
           "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
+          (presentedTotal ? "presented " + ((presentedTotal - presentedShown) * 1000 / el).toFixed(1) + " fps\n" : "") +
           "copy+paint " + hudInfo.up.toFixed(1) + " ms/frame\n" +
           "buffered " + buf;
         hudInfo.decoded = 0;
+        presentedShown = presentedTotal;
         hudInfo.since = performance.now();
       };
       let dprNow = 1;
+      /* What the media pipeline itself thinks it did. `decoded` above only
+         says the clock moved; requestVideoFrameCallback counts frames the
+         compositor actually presented, which is the number a stutter is
+         measured in - and the gap between the two is the decoder's own drop. */
+      let presentedTotal = 0;
+      let presentedShown = 0;
+      const trackVideo = (el) => {
+        if (!el || typeof el.requestVideoFrameCallback !== "function" || el.__stkTracked) return;
+        el.__stkTracked = true;
+        const tick = (now, meta) => {
+          presentedTotal = (meta && meta.presentedFrames) || (presentedTotal + 1);
+          el.requestVideoFrameCallback(tick);
+        };
+        el.requestVideoFrameCallback(tick);
+      };
       if (DEBUG) {
         hud = document.createElement("div");
         hud.style.cssText = "position:absolute;left:0;top:0;z-index:2147483000;padding:4px 6px;" +
@@ -3571,6 +3588,7 @@ void main() {
           /* the branch that actually ran, not whether direct is still allowed */
           hudInfo.direct = usedDirect;
           hudInfo.decoded += 1;
+          trackVideo(source);
           hudTick();
         }
 
