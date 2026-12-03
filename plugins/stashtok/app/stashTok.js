@@ -1263,8 +1263,15 @@
       ? `tags: { value: [${hideIds.map((id) => `"${id}"`).join(",")}], modifier: EXCLUDES }`
       : "";
     const andClauses = [excl, genderClause, hideClause].filter(Boolean);
-    if (andClauses.length === 1) parts.push(andClauses[0]);
-    else if (andClauses.length > 1) parts.push(`AND: { ${andClauses.join(", ")} }`);
+    /* a scene_filter may name `tags` only once. The hidden-tag clause is itself a
+       `tags` criterion, so a feed that also asks for tags (opening a tag page and
+       pressing Play) used to emit two top-level `tags` keys and Stash answered
+       "There can be only one input field named tags" instead of a feed. Nested
+       under AND it is a different position and Stash accepts both clauses. */
+    const nestAnd = andClauses.length > 1 ||
+      (andClauses.length === 1 && andClauses[0] === hideClause && tagSelEarly.tags.length > 0);
+    if (andClauses.length === 1 && !nestAnd) parts.push(andClauses[0]);
+    else if (andClauses.length) parts.push(`AND: { ${andClauses.join(", ")} }`);
     const scope = effectivePerformers(spec, cfg);
     if (type !== "performer" && scope.mode !== "all") {
       const ids = scope.mode === "favorites" ? (FAV_PERFORMER_IDS || []) : (scope.ids || []);
