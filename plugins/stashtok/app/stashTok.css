@@ -8482,3 +8482,40 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 
 /* zoomed-out view keeps true shapes, so vertical clips stay tall */
 .stk-view-five .stk-tile { aspect-ratio: auto; }
+
+/* ---- portrait crop ----------------------------------------------------- */
+.stk-crop-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.82);
+  padding: 16px;
+}
+.stk-crop {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+.stk-crop h4 { margin: 0; font-size: 15px; color: #fff; }
+.stk-crop-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000;
+  touch-action: none;
+  cursor: grab;
+}
+.stk-crop-box img { position: absolute; user-select: none; -webkit-user-drag: none; }
+.stk-crop-mask {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset;
+  pointer-events: none;
+}
+.stk-crop-zoom { display: flex; align-items: center; gap: 10px; color: rgba(255,255,255,0.7); font-size: 12px; }
+.stk-crop-zoom input { width: 200px; }
+.stk-crop-actions { display: flex; gap: 10px; }

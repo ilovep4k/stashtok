@@ -428,6 +428,103 @@
     }
   }
 
+  /* Square crop for a performer portrait. Defaults to a centred cover crop;
+     drag to reposition, slide to zoom. The result is exported at 1500px and
+     posted as a data URL, which is how Stash stores performer pictures. */
+  function CropDialog({ src, onCancel, onDone }) {
+    const box = Math.min(window.innerWidth - 32, 420);
+    const [zoom, setZoom] = useState(1);
+    const [pan, setPan] = useState({ x: 0, y: 0 });
+    const [nat, setNat] = useState(null);
+    const imgRef = useRef(null);
+    const dragRef = useRef(null);
+
+    const fit = nat ? Math.max(box / nat.w, box / nat.h) : 1;
+    const dw = nat ? nat.w * fit * zoom : box;
+    const dh = nat ? nat.h * fit * zoom : box;
+    const maxX = Math.max(0, (dw - box) / 2);
+    const maxY = Math.max(0, (dh - box) / 2);
+    const left = (box - dw) / 2 + Math.max(-maxX, Math.min(maxX, pan.x));
+    const top = (box - dh) / 2 + Math.max(-maxY, Math.min(maxY, pan.y));
+
+    function onPointerDown(event) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+      dragRef.current = { x: event.clientX, y: event.clientY, px: pan.x, py: pan.y };
+    }
+    function onPointerMove(event) {
+      const d = dragRef.current;
+      if (!d) return;
+      setPan({
+        x: Math.max(-maxX, Math.min(maxX, d.px + (event.clientX - d.x))),
+        y: Math.max(-maxY, Math.min(maxY, d.py + (event.clientY - d.y))),
+      });
+    }
+    function onPointerUp() {
+      dragRef.current = null;
+    }
+    function commit() {
+      const img = imgRef.current;
+      if (!img || !nat) return;
+      const out = 1500;
+      const canvas = document.createElement("canvas");
+      canvas.width = out;
+      canvas.height = out;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, out, out);
+      const k = out / box;
+      ctx.drawImage(img, 0, 0, nat.w, nat.h, left * k, top * k, dw * k, dh * k);
+      onDone(canvas.toDataURL("image/jpeg", 0.85));
+    }
+
+    return h(
+      Portal,
+      null,
+      h(
+        "div",
+        { className: "stk-crop-scrim" },
+        h(
+          "div",
+          { className: "stk-crop" },
+          h("h4", null, "Crop portrait"),
+          h(
+            "div",
+            { className: "stk-crop-box", style: { width: box, height: box }, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
+            h("img", {
+              ref: imgRef,
+              src,
+              alt: "",
+              draggable: false,
+              onLoad: (event) => setNat({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight }),
+              style: { width: dw, height: dh, left, top },
+            }),
+            h("div", { className: "stk-crop-mask" })
+          ),
+          h(
+            "label",
+            { className: "stk-crop-zoom" },
+            "Zoom",
+            h("input", {
+              type: "range",
+              min: 1,
+              max: 3,
+              step: 0.01,
+              value: zoom,
+              onChange: (event) => setZoom(Number(event.currentTarget.value)),
+            })
+          ),
+          h(
+            "div",
+            { className: "stk-crop-actions" },
+            h("button", { type: "button", className: "stk-btn stk-btn-ghost", onClick: onCancel }, "Cancel"),
+            h("button", { type: "button", className: "stk-btn stk-btn-primary", onClick: commit }, "Use photo")
+          )
+        )
+      )
+    );
+  }
+
   function Thumb({ src, className }) {
     /* Gray while it loads, faded in when it lands, and a look-ahead window:
        what is on screen plus the next few off-screen — enough that a scroll
@@ -10431,7 +10528,7 @@ void main() {
   /* Long-press a photo tile: favourite it, or set its performer. Both steps live in
      one bottom sheet, because a second sheet stacked on the first is unclosable on a
      phone and the picker needs the photo's current performers right there. */
-  function ImageActions({ image, performer, onClose, onChanged }) {
+  function ImageActions({ image, performer, onClose, onChanged, onCrop }) {
     const dialogRef = useDialog(true, onClose);
     const searchRef = useRef(null);
     const [step, setStep] = useState("actions");
@@ -10549,10 +10646,17 @@ void main() {
        why it used to look like nothing happened to the profile. */
     async function assignPhoto(performer) {
       if (!image || busy) return;
+      const src = rel((image.paths && (image.paths.image || image.paths.thumbnail)) || "");
+      /* hand off to the crop step: the sheet closes, the crop modal opens, and
+         the write happens once the user has framed the square */
+      if (onCrop) {
+        onClose();
+        onCrop(src, performer);
+        return;
+      }
       setBusy(true);
       setError("");
       try {
-        const src = rel((image.paths && (image.paths.image || image.paths.thumbnail)) || "");
         const res = await fetch(src, { credentials: "same-origin" });
         if (!res.ok) throw new Error("could not read the image");
         const blob = await res.blob();
@@ -11325,6 +11429,29 @@ void main() {
     const [media, setMedia] = useState("videos");
     const [viewer, setViewer] = useState(null);
     const [photoAction, setPhotoAction] = useState(null);
+    /* the portrait crop step: the actions sheet closes, this opens */
+    const [cropPhoto, setCropPhoto] = useState(null);
+    async function commitCrop(dataUrl) {
+      const pending = cropPhoto;
+      setCropPhoto(null);
+      if (!pending || !pending.performer) return;
+      try {
+        const data = await gql(
+          `mutation StashTokPerformerPhoto($id: ID!, $image: String!) {
+             performerUpdate(input: { id: $id, image: $image }) { id name image_path }
+           }`,
+          { id: pending.performer.id, image: dataUrl }
+        );
+        const fresh = (data && data.performerUpdate) || {};
+        setPerformer((cur) =>
+          cur && String(cur.id) === String(fresh.id)
+            ? Object.assign({}, cur, { image_path: fresh.image_path })
+            : cur
+        );
+      } catch (error) {
+        /* leave the old portrait in place if Stash refuses the crop */
+      }
+    }
     const photoTileProps = usePhotoHold(setPhotoAction);
     /* the page carries no menu of its own: the drawer holds this performer's
        actions, and the two that need this component's state arrive as events */
@@ -13186,10 +13313,17 @@ void main() {
       attrOpen && attrSheet(),
 
       viewer && h(ImageViewer, { image: viewer.image, items: viewer.items, index: viewer.index, rect: viewer.rect, onClose: () => setViewer(null) }),
+      cropPhoto &&
+        h(CropDialog, {
+          src: cropPhoto.src,
+          onCancel: () => setCropPhoto(null),
+          onDone: commitCrop,
+        }),
       photoAction &&
         h(ImageActions, {
           image: photoAction,
           performer: performer,
+          onCrop: (src, perf) => setCropPhoto({ src, performer: perf }),
           onClose: () => setPhotoAction(null),
           onChanged: (id, patch) => {
           /* "use as profile photo" rewrites the performer, not the image: refresh the
@@ -14523,6 +14657,29 @@ void main() {
     const [media, setMedia] = useState("videos");
     const [viewer, setViewer] = useState(null);
     const [photoAction, setPhotoAction] = useState(null);
+    /* the portrait crop step: the actions sheet closes, this opens */
+    const [cropPhoto, setCropPhoto] = useState(null);
+    async function commitCrop(dataUrl) {
+      const pending = cropPhoto;
+      setCropPhoto(null);
+      if (!pending || !pending.performer) return;
+      try {
+        const data = await gql(
+          `mutation StashTokPerformerPhoto($id: ID!, $image: String!) {
+             performerUpdate(input: { id: $id, image: $image }) { id name image_path }
+           }`,
+          { id: pending.performer.id, image: dataUrl }
+        );
+        const fresh = (data && data.performerUpdate) || {};
+        setPerformer((cur) =>
+          cur && String(cur.id) === String(fresh.id)
+            ? Object.assign({}, cur, { image_path: fresh.image_path })
+            : cur
+        );
+      } catch (error) {
+        /* leave the old portrait in place if Stash refuses the crop */
+      }
+    }
     const photoTileProps = usePhotoHold(setPhotoAction);
     const [stuck, setStuck] = useState(false);
     const pageRef = useRef(null);
@@ -14954,9 +15111,16 @@ void main() {
           ),
 
       viewer && h(ImageViewer, { image: viewer.image, items: viewer.items, index: viewer.index, rect: viewer.rect, onClose: () => setViewer(null) }),
+      cropPhoto &&
+        h(CropDialog, {
+          src: cropPhoto.src,
+          onCancel: () => setCropPhoto(null),
+          onDone: commitCrop,
+        }),
       photoAction &&
         h(ImageActions, {
           image: photoAction,
+          onCrop: (src, perf) => setCropPhoto({ src, performer: perf }),
           onClose: () => setPhotoAction(null),
           onChanged: (id, patch) =>
             setImages((cur) => cur.map((row) => (String(row.id) === String(id) ? Object.assign({}, row, patch) : row))),
