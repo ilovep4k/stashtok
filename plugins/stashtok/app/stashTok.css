@@ -8225,7 +8225,11 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 /* ---- performer page: a real sticky header, then a sticky picker --------
    Back, the name centred and the options button stay put while the grid
    scrolls; the video/image picker + view button stick right under them. */
+/* border-box, or the full-bleed margins plus padding make it wider than the
+   page and the whole view can be dragged sideways (the ⋯ menu sliding out from
+   under the gear button is the same bug) */
 .stk-phead {
+  box-sizing: border-box;
   position: sticky;
   top: 0;
   z-index: 42;
@@ -8233,7 +8237,9 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   align-items: center;
   gap: 8px;
   height: 52px;
-  margin: -12px -12px 0;
+  /* .stk-page.stk-profile has no padding: negative margins made the bar wider
+     than the phone, which is what let the whole page be dragged sideways */
+  margin: 0;
   padding: 0 10px;
   background: rgba(10, 10, 10, 0.94);
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
@@ -8275,3 +8281,7 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
 }
 /* the identity block no longer has to clear a floating back button */
 .stk-xhead { padding-top: 10px; }
+
+/* the page is a vertical scroller: a wide child must never make the whole view
+   draggable sideways (that is how the options menu slid out from under the gear) */
+.stk-page { overflow-x: clip; }

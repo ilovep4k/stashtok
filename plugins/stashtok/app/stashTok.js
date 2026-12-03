@@ -20860,8 +20860,10 @@ function TagsPage({ onPick, onMarkers, onBack }) {
             ),
 
         /* one settings entry point for every screen that isn't the feed itself */
+        /* the sidebar (or the drawer on a phone) already carries Settings, and this
+           corner is where a performer page puts its own options button */
         tab !== "settings" && tab !== "ops" &&
-          tab !== "home" && tab !== "folderProfile" && !profileOpen &&
+          tab !== "home" && tab !== "folderProfile" && tab !== "performers" && !profileOpen &&
           h(
             "button",
             {
@@ -21113,7 +21115,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
               )
           ),
 
-        tab !== "settings" && tab !== "home" && tab !== "feed" &&
+        /* no floating Settings on a page that has its own header actions */
+        tab !== "settings" && tab !== "home" && tab !== "feed" && tab !== "performers" &&
           h(
             "button",
             {
