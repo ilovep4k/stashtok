@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6 - 2026-12-02
+
+- Version-stamped page assets, so the standalone page can never mix a new
+  `stashTok.js` with last release's `stashTok.css` — the exact state that shows
+  the control deck sitting on top of the handle block.
+
 ## 0.2.5 - 2026-12-02
 
 - **The handle block and the action rail moved up with the bar.** The deck took
