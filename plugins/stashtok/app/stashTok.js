@@ -524,6 +524,13 @@
          ever corrected it and most of the screen stayed gray. A tile is only
          ever released after it has been seen on screen at least once. */
       let seen = false;
+      /* A tile that never intersected still kept its src: the observer only
+         changed `near` for elements it had already seen on screen, so a 280-tile
+         profile ended up with every 1080p cover decoded at once (~280 MB) and
+         iOS Safari killed the tab. This sweep releases the never-seen ones. */
+      const sweep = window.setTimeout(() => {
+        if (!seen) setNear(false);
+      }, 1800);
       const io = new IntersectionObserver((entries) => {
         const on = entries[0].isIntersecting;
         if (on) seen = true;
@@ -540,6 +547,7 @@
       }, 400);
       return () => {
         window.clearTimeout(recheck);
+        window.clearTimeout(sweep);
         io.disconnect();
       };
     }, [src]);
@@ -11195,8 +11203,11 @@ void main() {
   function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, onMenu, prefs, favoritesOnly }) {
     /* this page gets no desktop prop, so it asks the window itself when the
        icon and the caret should behave as one control */
-    const wideScreen = () =>
-      typeof window !== "undefined" && window.matchMedia("(min-width: 900px)").matches;
+    const wideScreen = () => {
+      if (typeof window === "undefined") return false;
+      if (isTablet()) return window.innerWidth >= 700;
+      return window.matchMedia("(min-width: 900px)").matches;
+    };
     /* one view for both: a performer record, or a bare folder standing in for one */
     const isFolder = !!folder;
     const profileKey = isFolder ? "folder:" + folder : performerId;
@@ -18861,17 +18872,23 @@ function TagsPage({ onPick, onMarkers, onBack }) {
        tab bar, not a hover rail. Landscape is the opposite: there is width for the
        rail and the tab bar is the only thing standing between the clip and the
        bottom edge — so landscape runs the desktop shell and goes full-bleed. */
-    const wantsDesktop = () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(min-width: 900px)").matches &&
-      (!isTablet() || window.innerWidth > window.innerHeight);
+    /* An iPad is a desktop-sized screen even in portrait (744-834 CSS px): it
+       wants the rail, the scrubber's desktop chrome and its own timeline
+       settings, not the phone's bottom tab bar sitting on the clip. Phones stay
+       on the phone shell -- a landscape phone is ~930 px wide but only ~430 tall,
+       which is exactly what the height half of the test excludes. */
+    const wantsDesktop = () => {
+      if (typeof window === "undefined") return false;
+      if (isTablet()) return window.innerWidth >= 700;
+      return window.matchMedia("(min-width: 900px)").matches;
+    };
     const [desktop, setDesktop] = useState(wantsDesktop);
     const [tablet, setTablet] = useState(isTablet);
     useEffect(() => {
       const mq = window.matchMedia("(min-width: 900px)");
       const onChange = () => {
         setTablet(isTablet());
-        setDesktop(mq.matches && (!isTablet() || window.innerWidth > window.innerHeight));
+        setDesktop(wantsDesktop());
       };
       if (mq.addEventListener) mq.addEventListener("change", onChange);
       else if (mq.addListener) mq.addListener(onChange);

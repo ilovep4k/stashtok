@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.17 - 2026-12-02
+
+- **iPad runs the desktop shell in portrait too.** A tablet is 744-834 CSS px
+  wide, so it missed the 900 px breakpoint and got the phone layout: bottom tab
+  bar on the clip and the scrubber pressed against the bottom edge. Tablets now
+  take the desktop shell from 700 px, either orientation, with its own timeline
+  chrome. Phones are unchanged (a landscape phone is wide but short, and only
+  tablets get the lower breakpoint).
+- **Off-screen tiles release their images.** The lazy window only cleared tiles
+  it had already seen, so a 280-tile profile kept every 1080p cover decoded at
+  once -- ~280 MB in the tab, which is what made iOS Safari flash white and
+  reload the page. Tiles that have not intersected within 1.8 s now drop their
+  src; measured on a 526-scene profile: 526 images / 188 MB before, 15 / 51 MB
+  after, and the grid still paints fully while scrolling.
+
 ## 0.2.16 - 2026-12-02
 
 - **The portrait picker no longer blows up on Safari.** The tile was a `<button>`
