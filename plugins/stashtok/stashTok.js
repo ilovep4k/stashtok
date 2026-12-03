@@ -1153,6 +1153,7 @@
     POOL_EPOCH += 1;
     FEED_SHARED.clear();
     FAV_PERFORMER_IDS = null;
+    PREFERRED_TAG_IDS = null;
     try {
       window.localStorage.setItem(POOL_EPOCH_KEY, String(POOL_EPOCH));
       /* the old draws are dead weight: a reshuffle means a whole new key */
@@ -1243,26 +1244,38 @@
   async function algoRuns(spec, cfg, body) {
     const algo = effectiveAlgo(spec, cfg);
     const wanted = ["favorites", "performers", "recent"].filter((k) => algo[k]);
-    /* the favourite-performer dose is its own setting, so it runs even when the
-       old per-axis toggles are all off — the early return has to wait for it */
-    const every = Math.max(0, Number(cfg && cfg.favPerformerEvery != null ? cfg.favPerformerEvery : 20));
-    if (!wanted.length && !(every > 0)) return null;
+    /* Three taste signals are doses, not shares: "one in every N clips" asks
+       for exactly ceil(pool / N) scenes and drawPool splices them at that
+       cadence, so the rate is what the setting says on page forty too. 0 = off. */
+    const dose = (key, fallback) => Math.max(0, Number(cfg && cfg[key] != null ? cfg[key] : fallback));
+    const perfEvery = dose("favPerformerEvery", 20);
+    const favEvery = dose("favSceneEvery", 40);
+    const tagEvery = dose("preferTagEvery", 0);
+    if (!wanted.length && !(perfEvery > 0) && !(favEvery > 0) && !(tagEvery > 0)) return null;
+
+    /* a dose run: n scenes of that slice, spliced every N clips */
+    const pinnedSlice = (every, extra, sort) => ({
+      pinned: true,
+      every,
+      n: Math.max(1, Math.ceil(POOL_SIZE / every)),
+      extra,
+      sort: sort || "random",
+    });
+
     const slices = [];
-    if (wanted.indexOf("favorites") >= 0) {
-      slices.push({ extra: "rating100: { value: 0, modifier: GREATER_THAN }", sort: "random" });
+    if (favEvery > 0) {
+      slices.push(pinnedSlice(favEvery, "rating100: { value: 0, modifier: GREATER_THAN }"));
     }
-    /* favourite performers are a dose, not a share: "one in every N clips"
-       asks for exactly ceil(pool / N) of them and drawPool splices them in at
-       that cadence, so the rate is what the setting says on every page. */
-    if (every > 0) {
+    if (perfEvery > 0) {
       const ids = await favouritePerformerIds();
       if (ids.length) {
-        slices.push({
-          pinned: true,
-          n: Math.max(1, Math.ceil(POOL_SIZE / every)),
-          extra: `performers: { value: [${ids.map((id) => `"${id}"`).join(",")}], modifier: INCLUDES }`,
-          sort: "random",
-        });
+        slices.push(pinnedSlice(perfEvery, `performers: { value: [${ids.map((id) => `"${id}"`).join(",")}], modifier: INCLUDES }`));
+      }
+    }
+    if (tagEvery > 0) {
+      const ids = await preferredTagIds();
+      if (ids.length) {
+        slices.push(pinnedSlice(tagEvery, `tags: { value: [${ids.map((id) => `"${id}"`).join(",")}], modifier: INCLUDES }`));
       }
     }
     if (wanted.indexOf("recent") >= 0) {
@@ -1276,11 +1289,31 @@
     const runs = slices.map((slice) => ({
       n: slice.n || share,
       pinned: !!slice.pinned,
+      every: slice.every || 0,
       sort: slice.sort,
       body: [body, slice.extra].filter(Boolean).join(", "),
     }));
     runs.push({ n: Math.max(40, POOL_SIZE - share * weighted - pinnedCount), sort: "random", body });
     return runs;
+  }
+
+  /* the tags you rate highest with: frequency of tags across scenes you have
+     rated, which is the only "taste" signal a tag filter cannot express */
+  let PREFERRED_TAG_IDS = null;
+  async function preferredTagIds() {
+    if (PREFERRED_TAG_IDS) return PREFERRED_TAG_IDS;
+    const data = await gql(
+      `query StashTokAlgoTags {
+        findScenes(scene_filter: { rating100: { value: 0, modifier: GREATER_THAN } },
+                   filter: { per_page: 200 }) { scenes { tags { id } } }
+      }`
+    ).catch(() => null);
+    const counts = new Map();
+    ((((data || {}).findScenes || {}).scenes) || []).forEach((scene) => {
+      (scene.tags || []).forEach((tag) => counts.set(String(tag.id), (counts.get(String(tag.id)) || 0) + 1));
+    });
+    PREFERRED_TAG_IDS = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => id);
+    return PREFERRED_TAG_IDS;
   }
 
   async function drawPool(spec, cfg, key, box) {
@@ -1305,19 +1338,24 @@
        run is held back: it is spliced in at a fixed cadence below. */
     const lists = results.map((data, i) => ({
       pinned: !!(runs[i] && runs[i].pinned),
+      every: (runs[i] && runs[i].every) || 20,
       scenes: (((data || {}).findScenes || {}).scenes || []).slice(),
     }));
     const found = [];
-    const pinnedScenes = [];
+    const pinnedGroups = [];
     let more = true;
     while (more) {
       more = false;
-      lists.forEach((list) => {
+      lists.forEach((list, i) => {
         const next = list.scenes.shift();
-        if (next) {
-          (list.pinned ? pinnedScenes : found).push(next);
-          more = true;
+        if (!next) return;
+        if (list.pinned) {
+          if (!pinnedGroups[i]) pinnedGroups[i] = { every: list.every, scenes: [] };
+          pinnedGroups[i].scenes.push(next);
+        } else {
+          found.push(next);
         }
+        more = true;
       });
     }
     const count = results.reduce((max, data) => Math.max(max, (((data || {}).findScenes || {}).count || 0)), 0);
@@ -1331,26 +1369,23 @@
         plain.push(id);
       }
     });
-    /* one favourite-performer scene every N clips, counted over the whole pool
-       so the rate holds on page 40 as well as page 1 */
-    const every = Math.max(1, Number(cfg && cfg.favPerformerEvery) || 20);
-    const pinned = [];
-    pinnedScenes.forEach((scene) => {
-      const id = String(scene.id);
-      if (!seen.has(id)) {
-        seen.add(id);
-        pinned.push(id);
-      }
-    });
-    if (pinned.length) {
-      /* positions are absolute in the finished pool; when the pool is being
-         extended the old ids stay put and the new ones land after them */
+    /* each dose group is spliced at its own cadence, counted over the whole
+       pool so the rate holds on page 40 as well as page 1. When the pool is
+       being extended the old ids stay put and the new ones land after them. */
+    pinnedGroups.forEach((group) => {
+      if (!group || !group.scenes.length) return;
+      const every = Math.max(1, Number(group.every) || 20);
       const offset = ids.length;
-      pinned.forEach((id, k) => {
-        const at = Math.min(offset + Math.max(0, (k + 1) * every - 1 - offset), plain.length);
+      let k = 0;
+      group.scenes.forEach((scene) => {
+        const id = String(scene.id);
+        if (seen.has(id)) return;
+        seen.add(id);
+        k += 1;
+        const at = Math.min(offset + Math.max(0, k * every - 1 - offset), plain.length);
         plain.splice(at, 0, id);
       });
-    }
+    });
     plain.forEach((id) => ids.push(id));
     const next = { at: Date.now(), count, ids };
     writePool(key, next);
@@ -2263,6 +2298,9 @@
       /* one scene from a favourite performer every N clips; 0 turns the
          weighting off entirely */
       favPerformerEvery: raw.favPerformerEvery == null ? 20 : Math.max(0, Number(raw.favPerformerEvery) || 0),
+      /* your rated scenes, and scenes carrying the tags you rate highest */
+      favSceneEvery: raw.favSceneEvery == null ? 40 : Math.max(0, Number(raw.favSceneEvery) || 0),
+      preferTagEvery: raw.preferTagEvery == null ? 0 : Math.max(0, Number(raw.preferTagEvery) || 0),
       flagTag: raw.flagTag || "stashtok-delete",
       doubleTapHeart: raw.doubleTapHeart !== false,
       sfw: raw.sfw === true,
@@ -13347,7 +13385,21 @@ void main() {
             value: query,
             onChange: (event) => setQuery(event.currentTarget.value),
           })
-        )
+        ),
+        /* the sort control earns its place only on a result list */
+        !isDiscover &&
+          !!query &&
+          h(
+            "button",
+            {
+              type: "button",
+              className: "stk-sort-btn",
+              "aria-expanded": !!sortOpen,
+              onClick: () => setSortOpen(!sortOpen),
+            },
+            sortLabel,
+            h(Icon, { name: "chevronDown", size: 13 })
+          )
       ),
       /* the hashtags are the KPI strip now: the same boxes the scene and
          performer counts sat in, one tag each, its count underneath */
@@ -13474,6 +13526,32 @@ void main() {
           h(DashRow, { title: "Galleries - Updated" },
             ((dash.galleriesUpdated || {}).galleries || []).map((gallery) =>
               h(GalleryCard, { key: "gu" + gallery.id, gallery, onOpen: (item) => window.open(rel("/gallery/" + item.id), "_blank") })))
+        ),
+      !isDiscover &&
+        !!query &&
+        sortOpen &&
+        h(
+          "div",
+          { className: "stk-sort-menu" },
+          SORTS.map(([key, label]) =>
+            h(
+              "button",
+              {
+                key,
+                className: key === sort ? "stk-sort-on" : "",
+                onClick: () => {
+                  setSort(key);
+                  try {
+                    window.localStorage.setItem("stashTok.perfSort", key);
+                  } catch (e) {
+                    /* ignore */
+                  }
+                  setSortOpen(false);
+                },
+              },
+              label
+            )
+          )
         ),
       (!!query || favoritesOnly) &&
         rows &&

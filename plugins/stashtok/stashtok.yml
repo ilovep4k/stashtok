@@ -1,6 +1,6 @@
 name: StashTok
 description: Full-screen, TikTok-style vertical feed for your scenes and markers, with pinch zoom, swipe navigation, hold-to-fast-forward and a marker scrub bar.
-version: 0.2.12
+version: 0.2.13
 url: https://github.com/ilovep4k/stashtok
 ui:
   # Stash serves this directory as static files on its own origin, which is how
@@ -49,6 +49,14 @@ settings:
   longSceneSeconds:
     displayName: Long scene threshold (seconds)
     description: Scenes longer than this get a random start point when they have no markers.
+    type: NUMBER
+  favSceneEvery:
+    displayName: Your rated scenes — 1 in every N clips
+    description: A scene you have rated or hearted appears about once every N clips in For You. 0 turns it off. Default 40.
+    type: NUMBER
+  preferTagEvery:
+    displayName: Prefer my tags — 1 in every N clips
+    description: A scene carrying one of the five tags you rate highest appears about once every N clips. 0 turns it off. Default 0.
     type: NUMBER
   favPerformerEvery:
     displayName: Favourite performers — 1 in every N clips

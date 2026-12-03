@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.13 - 2026-12-02
+
+- **Two more doses, same mechanism.** *Your rated scenes — 1 in every N clips*
+  (default 40) replaces the slice that stuffed all 22 rated scenes into every
+  pool, and *Prefer my tags — 1 in every N clips* (default 0 = off) draws on the
+  five tags that appear most on scenes you rate. Verified: rated scenes land at
+  pool positions 42, 84, 126.
+- **The sort control is back on the Performers page**, but only while a search
+  is active — a dashboard of five differently sorted rows has nothing to sort.
+
 ## 0.2.12 - 2026-12-02
 
 - The favourite-performer dose now runs on its own setting instead of waiting
