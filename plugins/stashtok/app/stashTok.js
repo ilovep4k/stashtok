@@ -11177,6 +11177,10 @@ void main() {
   }
 
   function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, onMenu, prefs, favoritesOnly }) {
+    /* this page gets no desktop prop, so it asks the window itself when the
+       icon and the caret should behave as one control */
+    const wideScreen = () =>
+      typeof window !== "undefined" && window.matchMedia("(min-width: 900px)").matches;
     /* one view for both: a performer record, or a bare folder standing in for one */
     const isFolder = !!folder;
     const profileKey = isFolder ? "folder:" + folder : performerId;
@@ -12558,7 +12562,7 @@ void main() {
                   setMedia("videos");
                   /* desktop: the icon and the caret are one control, so tapping
                      the icon is also how you change the sort */
-                  if (desktop) setMenuKind(menuKind === "scenes" ? null : "scenes");
+                  if (wideScreen()) setMenuKind(menuKind === "scenes" ? null : "scenes");
                 },
               },
               h(Icon, { name: "video", size: 21 }),
@@ -12625,7 +12629,7 @@ void main() {
                 onClick: () => {
                   setTab("images");
                   setMedia("images");
-                  if (desktop) setMenuKind(menuKind === "images" ? null : "images");
+                  if (wideScreen()) setMenuKind(menuKind === "images" ? null : "images");
                 },
               },
               h(Icon, { name: "image", size: 21 }),
