@@ -195,7 +195,9 @@
 
   function DashRow({ title, children }) {
     if (!children) return null;
-    const items = React.Children.toArray(children);
+    const items = React.Children.toArray(children).map((child) =>
+      child && child.type === SceneCard ? React.cloneElement(child, { compact: true }) : child
+    );
     if (!items.length) return null;
     return h(
       "section",
@@ -242,11 +244,12 @@
     return (fit || short) + "p";
   }
 
-  function SceneCard({ scene, onOpen, onMore, showPerformer = true, fields }) {
+  function SceneCard({ scene, onOpen, onMore, showPerformer = true, fields, compact = false }) {
     const file = (scene.files && scene.files[0]) || {};
     const comp = fields || CARD_COMPLICATIONS;
     const filename = String(file.path || "").split("/").pop().replace(/\.[a-z0-9]{2,5}$/i, "");
-    const title = scene.title || filename || "Scene " + scene.id;
+    /* compact rows read the file name — "Scene 191052" tells the user nothing */
+    const title = compact ? filename || scene.title || "Scene " + scene.id : scene.title || filename || "Scene " + scene.id;
     const who = (scene.performers || []).map((person) => person.name).filter(Boolean).join(", ");
     const rated = Number(scene.rating100 || 0);
     const hearted = Boolean(scene.favorite) || rated >= 80;
@@ -268,6 +271,28 @@
     const left = marks("bottomLeft");
     const right = marks("bottomRight");
     const tl = (comp.topLeft || []).indexOf("heart") !== -1 && hearted;
+
+    if (compact) {
+      const duration = file.duration ? fmtTime(file.duration) : "";
+      return h(
+        "div",
+        { className: "stk-card stk-scard stk-scard-compact", "data-scene": scene.id },
+        h(
+          "button",
+          { className: "stk-scard-hero", onClick: () => onOpen(scene), "aria-label": title },
+          h(Thumb, { src: rel(scene.paths && scene.paths.screenshot), width: 480 }),
+          hearted
+            ? h("span", { className: "stk-comp stk-comp-tl" }, h(Icon, { name: "heart", size: 12, filled: true }))
+            : null,
+          duration ? h("span", { className: "stk-comp stk-comp-br" }, duration) : null
+        ),
+        h(
+          "div",
+          { className: "stk-scard-row" },
+          h("button", { className: "stk-scard-name", onClick: () => onOpen(scene), title }, title)
+        )
+      );
+    }
 
     return h(
       "div",
@@ -12550,7 +12575,7 @@ void main() {
              live inside the dropdown now. */
           h(
             "div",
-            { className: "stk-cat" + (menuKind === "scenes" ? " stk-cat-open" : "") },
+            { className: "stk-cat" + (menuKind === "scenes" ? " stk-cat-open" : "") + (tab === "scenes" && media === "videos" ? " stk-cat-on" : "") },
             h(
               "button",
               {
@@ -12618,7 +12643,7 @@ void main() {
           ),
           h(
             "div",
-            { className: "stk-cat" + (menuKind === "images" ? " stk-cat-open" : "") },
+            { className: "stk-cat" + (menuKind === "images" ? " stk-cat-open" : "") + (tab === "images" ? " stk-cat-on" : "") },
             h(
               "button",
               {
@@ -13563,16 +13588,16 @@ void main() {
           null,
           h(DashRow, { title: "Scenes - Last played" },
             ((dash.scenesPlayed || {}).scenes || []).map((scene) =>
-              h(SceneCard, { key: "p" + scene.id, scene, onOpen: (item) => goTo("scene/" + item.id) }))),
+              h(SceneCard, { key: "p" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
           h(DashRow, { title: "Scenes - Recently added" },
             ((dash.scenesNew || {}).scenes || []).map((scene) =>
-              h(SceneCard, { key: "n" + scene.id, scene, onOpen: (item) => goTo("scene/" + item.id) }))),
+              h(SceneCard, { key: "n" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
           h(DashRow, { title: "Scenes - Most viewed" },
             ((dash.scenesViewed || {}).scenes || []).map((scene) =>
-              h(SceneCard, { key: "v" + scene.id, scene, onOpen: (item) => goTo("scene/" + item.id) }))),
+              h(SceneCard, { key: "v" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
           h(DashRow, { title: "Scenes - Random" },
             ((dash.scenesRandom || {}).scenes || []).map((scene) =>
-              h(SceneCard, { key: "r" + scene.id, scene, onOpen: (item) => goTo("scene/" + item.id) }))),
+              h(SceneCard, { key: "r" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
           h(DashRow, { title: "Performers - New" },
             ((dash.performersNew || {}).performers || []).map((performer) => personCard(performer, "pn" + performer.id))),
           h(DashRow, { title: "Performers - Top" },

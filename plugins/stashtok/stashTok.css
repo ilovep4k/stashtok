@@ -1932,16 +1932,22 @@ body.stk-anim .stk-grid-5 .stk-tile {
 .stk-tabbar .stk-cat > button:first-child { flex: 0 1 auto; }
 /* the caret belongs to the icon, not to the far edge of the tab */
 .stk-tabbar .stk-caret { flex: 0 0 auto; }
+/* pure white, no transparency: it is an instruction, not a hint */
 .stk-sort-note {
-  margin-left: 6px;
+  flex: 1 0 100%;
+  margin: 0 0 3px;
+  text-align: center;
   font-size: 9px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: #9a9a9a;
-  opacity: 0.7;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: #fff;
+  opacity: 1;
   white-space: nowrap;
-  align-self: center;
+  line-height: 1.1;
 }
+.stk-tabbar .stk-cat { flex-wrap: wrap; }
+.stk-tabbar .stk-cat-on { border-bottom: 2px solid #fff; }
+.stk-tabbar .stk-cat-on > button:first-child { border-bottom-color: transparent; }
 .stk-tabbar button.stk-active {
   color: #fff;
   border-bottom-color: #fff;
@@ -8055,7 +8061,8 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-scard-perf .stk-scard-row { margin-top: 6px; }
 
 /* the tile grid list fills the window too, instead of a fixed three columns */
-.stk-grid-3 { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+/* three across a phone, more as the window grows: 160px forced two columns */
+.stk-grid-3 { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }
 
 /* ---------------- flag undo toast ---------------------------------------- */
 .stk-toast {
