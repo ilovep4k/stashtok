@@ -8189,3 +8189,21 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   opacity: 0.66;
   margin-left: 5px;
 }
+
+/* ---------------- safe-for-work: one rule, not a list of surfaces ----------
+   Scoped to the document because overlays (image viewer, menus, sheets) render
+   through a Portal on document.body, outside the app wrapper — a rule scoped to
+   .stk-sfw silently missed them. Everything raster is blurred; the sidebar, the
+   nav bar and the settings pages are the only places a picture shows as-is. */
+
+body.stk-sfw-body :is(img, video, canvas, [style*="background-image"]) {
+  filter: blur(18px) saturate(0.9);
+}
+body.stk-sfw-body :is(.stk-desk-rail, .stk-nav, .stk-set-page, .stk-set-index) :is(img, video, canvas, [style*="background-image"]) {
+  filter: none;
+}
+/* the still frame in the player keeps the heavier blur */
+body.stk-sfw-body .stk-frame { filter: blur(24px) saturate(0.9); }
+/* a deliberate press on a thumbnail still peeks — thumbnails only, never the stage */
+body.stk-sfw-body .stk-peek :is(img, video, canvas, [style*="background-image"]),
+body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }

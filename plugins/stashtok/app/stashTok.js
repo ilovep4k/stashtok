@@ -19229,11 +19229,23 @@ function TagsPage({ onPick, onMarkers, onBack }) {
        in between (the input keeps its own state while typing) */
     const [searchRoute, setSearchRoute] = useState({ q: "", seq: 0 });
 
+    /* The blur is a property of the document while the mode is on, not of one
+       wrapper: overlays render through Portal on document.body, so a rule scoped
+       to .stk-sfw silently missed the image viewer, menus and sheets. Chrome
+       (sidebar, nav, settings) is the only exemption. */
+    useEffect(() => {
+      document.body.classList.toggle("stk-sfw-body", !!sfw);
+      return () => document.body.classList.remove("stk-sfw-body");
+    }, [sfw]);
+
     /* thumbnails stay blurred; pressing one peeks at it, nothing switches the blur off */
     useEffect(() => {
       const down = (event) => {
         const target = event.target;
-        const host = target && target.closest && target.closest(".stk-tile, .stk-account, .stk-search-row, .stk-cover, .stk-card, .stk-fav-tile, .stk-fav-perf, .stk-perfcircle, .stk-stage");
+        /* thumbnails only. The stage used to be in this list, which meant a
+           press — and every swipe — un-blurred the whole player while the finger
+           was down: "as it's scrolling the image is no longer blurred". */
+        const host = target && target.closest && target.closest(".stk-tile, .stk-account, .stk-search-row, .stk-cover, .stk-card, .stk-fav-tile, .stk-fav-perf, .stk-perfcircle");
         if (host) host.classList.add("stk-peek");
       };
       const up = () => {
