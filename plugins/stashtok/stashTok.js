@@ -128,6 +128,10 @@
     /* a post sitting on top of another card */
     /* a checklist: the operations screen */
     ops: "M4 7.5l2 2 3.2-3.4M12.5 8h7.5M4 16.5l2 2 3.2-3.4M12.5 17h7.5",
+    /* a clock face: the activity log */
+    clock: "M12 3.2a8.8 8.8 0 1 0 0 17.6 8.8 8.8 0 0 0 0-17.6M12 7.4V12l3.4 2",
+    /* a hooked arrow: undo */
+    undo: "M9.6 14.4 4.6 9.4l5-5M4.6 9.4h8.1a6.2 6.2 0 0 1 0 12.4h-2.2",
     /* a fanned deck: two cards peeking behind the front one */
     feed: "M11.2 4.1h4.6a3 3 0 0 1 3 3v4.6M9.4 6.3h4.5a3 3 0 0 1 3 3v4.5M6.6 8.5h4.8a3 3 0 0 1 3 3v6.9a3 3 0 0 1-3 3H6.6a3 3 0 0 1-3-3v-6.9a3 3 0 0 1 3-3zM7.3 13.4h3.4M7.3 16.3h2.2",
     heart: "M12 20.5S3.5 15 3.5 9.4A4.9 4.9 0 0 1 12 6.4a4.9 4.9 0 0 1 8.5 3c0 5.6-8.5 11.1-8.5 11.1z",
@@ -199,14 +203,85 @@
     );
   }
 
-  function SceneCard({ scene, onOpen }) {
-    const file = (scene.files || [])[0];
+  /* One scene card, two variants (the user calls this "card view").
+     hero → complications → title + more → username. The performer variant is the
+     same component with the username row hidden: on a performer page you are
+     already under that name, so repeating it is noise.
+     Complications are the marks drawn *inside* the hero, Apple-Watch style, and
+     each corner is a list so Settings can reorder or empty them:
+       bottom left  resolution · date · filesize
+       bottom right duration
+       top left     heart, only when the scene is a favourite
+       top right    (none, kept free) */
+  const CARD_COMPLICATIONS = {
+    topLeft: ["heart"],
+    topRight: [],
+    bottomLeft: ["resolution", "date", "size"],
+    bottomRight: ["duration"],
+  };
+
+  function SceneCard({ scene, onOpen, onMore, showPerformer = true, fields }) {
+    const file = (scene.files && scene.files[0]) || {};
+    const comp = fields || CARD_COMPLICATIONS;
+    const filename = String(file.path || "").split("/").pop().replace(/\.[a-z0-9]{2,5}$/i, "");
+    const title = scene.title || filename || "Scene " + scene.id;
+    const who = (scene.performers || []).map((person) => person.name).filter(Boolean).join(", ");
+    const rated = Number(scene.rating100 || 0);
+    const hearted = Boolean(scene.favorite) || rated >= 80;
+
+    /* the date comes from the scene when it has one, otherwise from the very
+       common `...-2022-11-09-...` in the filename, so the mark is not blank on
+       half the library */
+    const nameDate = (String(file.path || "").match(/(20\d{2}-\d{2}-\d{2})/) || [])[1] || "";
+    const mark = (id) => {
+      if (id === "resolution") return file.width && file.height ? file.width + "×" + file.height : "";
+      if (id === "date") return shortDate(scene.date || scene.created_at || "") || shortDate(nameDate);
+      if (id === "size") return file.size ? fmtBytes(file.size) : "";
+      if (id === "duration") return file.duration ? fmtTime(file.duration) : "";
+      return "";
+    };
+    const line = (corner) => (comp[corner] || []).map(mark).filter(Boolean).join(" · ");
+    const left = line("bottomLeft");
+    const right = line("bottomRight");
+    const tl = (comp.topLeft || []).indexOf("heart") !== -1 && hearted;
+
     return h(
-      "button",
-      { className: "stk-card", onClick: () => onOpen(scene) },
-      h("span", { className: "stk-card-img" }, h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) })),
-      file && file.duration ? h("span", { className: "stk-card-dur" }, fmtTime(file.duration)) : null,
-      h("span", { className: "stk-card-title" }, scene.title || "Scene " + scene.id)
+      "div",
+      { className: "stk-card stk-scard" + (showPerformer ? "" : " stk-scard-perf"), "data-scene": scene.id },
+      h(
+        "button",
+        { className: "stk-scard-hero", onClick: () => onOpen(scene), "aria-label": title },
+        h(Thumb, { src: rel(scene.paths && scene.paths.screenshot), width: 480 }),
+        tl
+          ? h("span", { className: "stk-comp stk-comp-tl" }, h(Icon, { name: "heart", size: 12, filled: true }))
+          : null,
+        left ? h("span", { className: "stk-comp stk-comp-bl" }, left) : null,
+        right ? h("span", { className: "stk-comp stk-comp-br" }, right) : null
+      ),
+      h(
+        "div",
+        { className: "stk-scard-row" },
+        h("button", { className: "stk-scard-name", onClick: () => onOpen(scene), title }, title),
+        onMore
+          ? h(
+              "button",
+              {
+                type: "button",
+                className: "stk-scard-more",
+                title: "Scene options",
+                "aria-label": "Scene options",
+                onClick: (event) => {
+                  event.stopPropagation();
+                  onMore(scene);
+                },
+              },
+              h(Icon, { name: "more", size: 16 })
+            )
+          : null
+      ),
+      showPerformer
+        ? h("div", { className: "stk-scard-who" }, who || (scene.studio && scene.studio.name) || "")
+        : null
     );
   }
 
@@ -2228,6 +2303,27 @@
       window.localStorage.setItem(key, JSON.stringify(rows));
     } catch (error) {
       // Private browsing and a full quota can prevent persistence.
+    }
+  }
+
+  /* ---- what the user did ------------------------------------------------
+     One append-only log for the settings page: what was watched and in what
+     order, what was flagged, what was undone. Local to this browser, like the
+     rest of the prefs; capped so it cannot grow without bound. */
+  const ACTIVITY_KEY = "stashTok.activity.v1";
+  const ACTIVITY_MAX = 400;
+
+  function readActivity() {
+    return readLocalList(ACTIVITY_KEY);
+  }
+
+  function logActivity(entry) {
+    try {
+      const rows = readLocalList(ACTIVITY_KEY);
+      rows.unshift(Object.assign({ at: Date.now() }, entry));
+      writeLocalList(ACTIVITY_KEY, rows.slice(0, ACTIVITY_MAX));
+    } catch (error) {
+      /* a full quota must not break the action itself */
     }
   }
 
@@ -4674,11 +4770,85 @@ void main() {
       setIndex((cur) => Math.max(0, Math.min(cur, items.length - 2)));
     }
 
+    /* a clip counts as watched once it has been on screen for four seconds:
+       that is the signal the activity log keeps, in the order it happened */
+    useEffect(() => {
+      if (!item || duo) return undefined;
+      const scene = item.scene;
+      const timer = window.setTimeout(() => {
+        logActivity({
+          kind: "watch",
+          sceneId: String(scene.id),
+          title: watchTitle(scene),
+          thumb: rel(scene.paths && scene.paths.screenshot) || "",
+          who: (scene.performers || []).map((row) => row.name).join(", "),
+        });
+      }, 4000);
+      return () => window.clearTimeout(timer);
+    }, [item && item.key]);
+
+    /* ---- flag for deletion, with a way back ---------------------------
+       Flagging removes the clip from the feed immediately, so a mis-tap needs a
+       visible way back: the tag snapshots before the write, and Undo restores
+       the exact tag list and puts the clip back in its slot. */
+    const [undoFlag, setUndoFlag] = useState(null);
+
+    function watchTitle(scene) {
+      const file = (scene.files && scene.files[0]) || {};
+      return scene.title || String(file.path || "").split("/").pop().replace(/\.[a-z0-9]{2,5}$/i, "") || "Scene " + scene.id;
+    }
+
     function flagCurrent() {
       if (!item) return;
+      const scene = item.scene;
+      const at = index;
+      const prevTags = (scene.tags || []).map((tag) => String(tag.id));
+      const entry = item;
       dropCurrent();
       buzz(40);
-      flagScene(item.scene, cfg).catch(() => {});
+      flagScene(scene, cfg)
+        .then(() => {
+          logActivity({
+            kind: "flag",
+            sceneId: String(scene.id),
+            title: watchTitle(scene),
+            thumb: rel(scene.paths && scene.paths.screenshot) || "",
+            who: (scene.performers || []).map((row) => row.name).join(", "),
+            /* what the tag list looked like before the write: this is the undo */
+            prevTags,
+          });
+          setUndoFlag({ sceneId: String(scene.id), prevTags, entry, at, title: watchTitle(scene) });
+          window.setTimeout(() => setUndoFlag((cur) => (cur && cur.sceneId === String(scene.id) ? null : cur)), 9000);
+        })
+        .catch(() => {});
+    }
+
+    function undoLastFlag() {
+      const pending = undoFlag;
+      if (!pending) return;
+      setUndoFlag(null);
+      gql(
+        `mutation StashTokUnflagScene($id: ID!, $tags: [ID!]) {
+          sceneUpdate(input: { id: $id, tag_ids: $tags }) { id }
+        }`,
+        { id: pending.sceneId, tags: pending.prevTags }
+      )
+        .then(() => {
+          logActivity({
+            kind: "unflag",
+            sceneId: pending.sceneId,
+            title: pending.title,
+            thumb: rel(pending.entry.scene.paths && pending.entry.scene.paths.screenshot) || "",
+          });
+          setItems((cur) => {
+            if (cur.some((row) => row.key === pending.entry.key)) return cur;
+            const next = cur.slice();
+            next.splice(Math.min(pending.at, next.length), 0, pending.entry);
+            return next;
+          });
+          setIndex(Math.max(0, Math.min(pending.at, items.length)));
+        })
+        .catch(() => {});
     }
 
     /* ---- the clip panel's two flags ---------------------------------- */
@@ -7314,6 +7484,21 @@ void main() {
           }),
         h("div", { className: "stk-scan" }),
 
+        /* the way back from a mis-tap: flagging drops the clip out of the feed,
+           so it says so and offers Undo for nine seconds */
+        undoFlag &&
+          h(
+            "div",
+            { className: "stk-toast", role: "status" },
+            h("span", { className: "stk-toast-text" }, "Flagged for deletion"),
+            h(
+              "button",
+              { type: "button", className: "stk-toast-act", onClick: undoLastFlag },
+              h(Icon, { name: "undo", size: 14 }),
+              "Undo"
+            )
+          ),
+
         /* the Feed button's second click remounts this whole view; the empty
            state only covers the first paint, because page one usually lands
            before the spinner is ever seen — so say it here as well */
@@ -7786,19 +7971,22 @@ void main() {
         h(
           "div",
           { className: "stk-top stk-top-left" },
-          h(
-            "button",
-            {
-              className: "stk-top-btn",
-              title: "Menu",
-              onClick: (event) => {
-                event.stopPropagation();
-                if (onMenu) onMenu();
-                else setSheet("feeds");
+          /* the drawer toggle is phone chrome: on desktop the sidebar already
+             carries the one menu button, and two hamburgers read as a mistake */
+          !desktop &&
+            h(
+              "button",
+              {
+                className: "stk-top-btn",
+                title: "Menu",
+                onClick: (event) => {
+                  event.stopPropagation();
+                  if (onMenu) onMenu();
+                  else setSheet("feeds");
+                },
               },
-            },
-            h(Icon, { name: "menu", size: 18 })
-          ),
+              h(Icon, { name: "menu", size: 18 })
+            ),
           /* mute sits beside the menu button: the user's phone grip is up here
              and the rail is for the actions you take on the clip */
           h(
@@ -12400,58 +12588,23 @@ void main() {
               : scenes;
             const ratios = list.map((scene) => tileRatio((scene.files && scene.files[0]) || {}));
             if (pairView) {
-              /* two per row: the cover carries the studio mark in its top corner,
-                 the caption carries who and then what. Same click path as a tile,
-                 so the feed opens this visible order and back lands here. */
+              /* card view: one SceneCard per clip, as many across as the window
+                 fits. The performer variant drops the username row. */
               return h(
                 "div",
-                { className: "stk-pairs" },
-                list.map((scene, pairIndex) => {
-                  const studio = scene.studio || null;
-                  const file = (scene.files && scene.files[0]) || {};
-                  const who =
-                    (performer && performer.name) ||
-                    (scene.performers || []).map((person) => person.name).filter(Boolean).join(", ") ||
-                    (studio && studio.name) ||
-                    "";
-                  const filename = String(file.path || "").split("/").pop().replace(/\.[a-z0-9]{2,5}$/i, "");
-                  const title = scene.title || filename || "Scene " + scene.id;
-                  return h(
-                    "button",
-                    {
-                      key: scene.id,
-                      className: "stk-pair",
-                      "data-scene": scene.id,
-                      "data-idx": pairIndex,
-                      onClick: () => {
-                        setSel(pairIndex);
-                        openScene(scene);
-                      },
+                { className: "stk-pair-grid" },
+                list.map((scene, pairIndex) =>
+                  h(SceneCard, {
+                    key: scene.id,
+                    scene,
+                    showPerformer: !performer,
+                    onOpen: (row) => {
+                      setSel(pairIndex);
+                      openScene(row);
                     },
-                    h(
-                      "span",
-                      { className: "stk-pair-shot" },
-                      h(Thumb, { src: rel(scene.paths && scene.paths.screenshot), width: 420 }),
-                      studio && studio.image_path
-                        ? h("img", {
-                            className: "stk-pair-logo",
-                            src: rel(studio.image_path),
-                            alt: studio.name || "",
-                            title: studio.name || "",
-                            loading: "lazy",
-                            decoding: "async",
-                          })
-                        : null,
-                      h("span", { className: "stk-pair-dur" }, fmtTime(file.duration || 0))
-                    ),
-                    h(
-                      "span",
-                      { className: "stk-pair-meta" },
-                      who ? h("span", { className: "stk-pair-who" }, who) : null,
-                      h("span", { className: "stk-pair-title" }, title)
-                    )
-                  );
-                })
+                    onMore: (row) => setContactScene(row),
+                  })
+                )
               );
             }
             const tiles = list.map((scene, tileIndex) => {
@@ -16121,6 +16274,122 @@ function TagsPage({ onPick, onMarkers, onBack }) {
 
   /* Stash renders this panel from its own settings page too, where the app's
      context is not mounted: every field has to survive being handed nothing. */
+  /* ---- Settings → History: what this browser did -----------------------
+     One list, newest first: every clip that stayed on screen long enough to
+     count as watched, every flag, and every undo of one. A flag row carries its
+     own way back, because "I messed up" is discovered here, minutes later. */
+
+  function fmtAgo(at) {
+    const secs = Math.max(0, Math.round((Date.now() - Number(at || 0)) / 1000));
+    if (secs < 60) return "just now";
+    const mins = Math.round(secs / 60);
+    if (mins < 60) return mins + " min ago";
+    const hours = Math.round(mins / 60);
+    if (hours < 24) return hours + (hours === 1 ? " hour ago" : " hours ago");
+    const days = Math.round(hours / 24);
+    if (days < 7) return days + (days === 1 ? " day ago" : " days ago");
+    const d = new Date(Number(at || 0));
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  function ActivityLog() {
+    const [rows, setRows] = useState(() => readActivity());
+    const [busy, setBusy] = useState(null);
+
+    function reload() {
+      setRows(readActivity());
+    }
+
+    function undoFlag(row) {
+      if (!row || !row.prevTags) return;
+      setBusy(row.at);
+      gql(
+        `mutation StashTokActivityUndo($id: ID!, $tags: [ID!]) {
+          sceneUpdate(input: { id: $id, tag_ids: $tags }) { id }
+        }`,
+        { id: row.sceneId, tags: row.prevTags }
+      )
+        .then(() => {
+          logActivity({
+            kind: "unflag",
+            sceneId: row.sceneId,
+            title: row.title,
+            thumb: row.thumb,
+            who: row.who || "",
+          });
+          reload();
+        })
+        .catch(() => undefined)
+        .then(() => setBusy(null));
+    }
+
+    if (!rows.length) {
+      return h("p", { className: "stk-sub" }, "Nothing yet. Clips appear here once they have been on screen for a few seconds; flags appear as you make them.");
+    }
+
+    let lastDay = "";
+    return h(
+      "div",
+      { className: "stk-activity" },
+      rows.map((row) => {
+        const day = new Date(Number(row.at || 0)).toDateString();
+        const showDay = day !== lastDay;
+        lastDay = day;
+        const isFlag = row.kind === "flag";
+        const isUndo = row.kind === "unflag";
+        const label = isFlag ? "Flagged for deletion" : isUndo ? "Flag undone" : "Watched";
+        return h(
+          React.Fragment,
+          { key: String(row.at) + row.kind + (row.sceneId || "") },
+          showDay ? h("h4", { className: "stk-set-sub-head" }, day === new Date().toDateString() ? "Today" : day) : null,
+          h(
+            "div",
+            { className: "stk-activity-row" + (isFlag ? " stk-activity-flag" : "") },
+            h("div", {
+              className: "stk-activity-thumb",
+              style: row.thumb ? { backgroundImage: `url("${row.thumb}")` } : undefined,
+            }),
+            h(
+              "div",
+              { className: "stk-activity-body" },
+              h("div", { className: "stk-activity-title" }, row.title || "Scene " + row.sceneId),
+              h(
+                "div",
+                { className: "stk-activity-meta" },
+                label + " · " + fmtAgo(row.at) + (row.who ? " · " + row.who : "")
+              )
+            ),
+            isFlag
+              ? h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-btn stk-activity-undo",
+                    disabled: busy === row.at,
+                    onClick: () => undoFlag(row),
+                  },
+                  busy === row.at ? "…" : h(React.Fragment, null, h(Icon, { name: "undo", size: 13 }), "Undo")
+                )
+              : null
+          )
+        );
+      }),
+      h(
+        "button",
+        {
+          type: "button",
+          className: "stk-btn",
+          style: { marginTop: "12px" },
+          onClick: () => {
+            writeLocalList(ACTIVITY_KEY, []);
+            reload();
+          },
+        },
+        "Clear history"
+      )
+    );
+  }
+
   function PlaybackSettings({ prefs, setPref, onOpenHistory, sfw, expanded }) {
     const [history, setHistory] = useState(() => readLocalList(WATCH_HISTORY_KEY));
     const [upload, setUpload] = useState("");
@@ -16344,6 +16613,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
 
   const SETTINGS_GROUPS = [
     { id: "Preferences", rank: 1, rows: ["feeds", "performer", "genders", "exclude", "customize", "blur", "lock"] },
+    { id: "Activity", rank: 2, rows: ["history"] },
     { id: "App Settings", rank: 2, rows: ["server", "appearance", "navigation", "operations", "about"] },
   ];
 
@@ -16363,6 +16633,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     navigation: "Navigation",
     server: "This Server",
     about: "About",
+    history: "History",
   };
 
   const WINDOW_OPTIONS = [
@@ -16970,6 +17241,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       server: { icon: "gear", title: "This Server" },
       operations: { icon: "ops", title: "Stash Operations" },
       about: { icon: "info", title: "About" },
+      history: { icon: "clock", title: "History" },
     };
 
     /* every saved feed is a custom feed. Filtering on `type` hid them all: the
@@ -17412,6 +17684,12 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           h(OptimizeImages, null),
           h("p", { className: "stk-sub" },
             "Feed definitions, the privacy lock and every appearance switch stay in this browser. Only the settings above are shared by every device that opens this server.")
+        );
+      }
+      if (section === "history") {
+        return h(React.Fragment, null,
+          h("p", { className: "stk-sub" }, "Everything this browser did in order: clips watched, flags for deletion, and flags undone. Kept on this device only."),
+          h(ActivityLog, null)
         );
       }
       if (section === "navigation") {
@@ -18405,7 +18683,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         label: option.label,
         /* the door to the tasks list carries the dot; the pages behind it
            repeat it until the list has actually been seen */
-        dot: option.id === "settings" && opsBadge,
+        dot: option.id === "ops" && opsBadge,
         onClick: () => runNav(option.id),
         onLongPress: () => setNavPicker({ slot, id: option.id }),
       });
@@ -20205,7 +20483,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                   onClick: () => (id === "feed" ? goHome() : runNav(id)),
                 },
                 h(Icon, { name: icon, size: 18 }),
-                id === "settings" && opsBadge
+                id === "ops" && opsBadge
                   ? h("span", { className: "stk-desk-dot", "aria-label": "New activity" })
                   : null,
                 h("span", { className: "stk-desk-label" }, label)

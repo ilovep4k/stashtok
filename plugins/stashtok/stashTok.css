@@ -7155,7 +7155,8 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 /* over the icon's top-right corner, the place a notification dot is read from */
 .stk-nav-dot { position: absolute; top: 5px; right: 50%; margin-right: -17px; }
 .stk-set-dot { margin-left: 4px; }
-.stk-desk-dot { margin-left: auto; }
+/* beside the label, not pinned to the far edge of the row */
+.stk-desk-dot { margin-left: 2px; }
 .stk-ops-head { display: flex; align-items: center; gap: 8px; }
 
 /* the sidebar's shortcut: name, percent, one tap into Operations → Tasks */
@@ -7866,6 +7867,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 104px; }
 .stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 112px; }
 
+<<<<<<< HEAD
 /* the 44 px grab band above the bar is air on a phone (the thumb needs it) but
    reads as a hole on desktop, where the deck already owns the bottom. Shorten
    the band and drop the block into it, keeping the bar line 26 px clear. */
@@ -7927,3 +7929,195 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   white-space: nowrap;
 }
 .stk-keys-row span { font-size: 12.5px; color: rgba(255, 255, 255, .8); }
+=======
+/* ---------------- card view: one SceneCard, as many across as fit ----------
+   The user calls this "card view" and wants it to fill the window instead of a
+   fixed two columns. The hero carries the complications (Apple-Watch style):
+   resolution · date · filesize bottom-left, duration bottom-right, heart
+   top-left, top-right kept free. */
+
+.stk-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+  padding: 10px 12px 24px;
+  max-width: none;
+}
+
+/* width belongs to the container: a horizontal strip keeps its 148px cards,
+   a grid hands each card its column */
+.stk-scard { display: flex; flex-direction: column; min-width: 0; }
+.stk-pair-grid > .stk-scard,
+.stk-grid > .stk-scard,
+.stk-grid-3 > .stk-scard,
+.stk-grid-5 > .stk-scard { width: 100%; }
+.stk-scard-hero {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1b1b1b;
+  cursor: pointer;
+}
+.stk-scard-hero .stk-thumb,
+.stk-scard-hero img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.stk-scard-hero:active { transform: scale(0.985); }
+
+/* the marks inside the hero */
+.stk-comp {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.66);
+  color: #fff;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  max-width: calc(100% - 12px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.stk-comp-bl { left: 6px; bottom: 6px; }
+.stk-comp-br { right: 6px; bottom: 6px; }
+.stk-comp-tl { left: 6px; top: 6px; color: #ff2d55; }
+
+.stk-scard-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+}
+.stk-scard-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #eaeaea;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stk-scard-name:hover { color: #fff; }
+.stk-scard-more {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #cfcfcf;
+  cursor: pointer;
+}
+.stk-scard-more:hover { background: rgba(255, 255, 255, 0.14); color: #fff; }
+.stk-scard-who {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #8d8d8d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-scard-perf .stk-scard-row { margin-top: 6px; }
+
+/* the tile grid list fills the window too, instead of a fixed three columns */
+.stk-grid-3 { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+
+/* ---------------- flag undo toast ---------------------------------------- */
+.stk-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(92px + var(--stk-safe-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 9600;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px 10px 16px;
+  border-radius: 12px;
+  background: rgba(24, 24, 24, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 13px;
+  animation: stk-toast-in 140ms ease-out;
+}
+@keyframes stk-toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.stk-toast-text { white-space: nowrap; }
+.stk-toast-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: rgba(254, 44, 85, 0.16);
+  color: #ff5c7a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.stk-toast-act:hover { background: rgba(254, 44, 85, 0.26); color: #fff; }
+
+/* ---------------- Settings → History ------------------------------------- */
+.stk-activity { padding-bottom: 12px; }
+.stk-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.stk-activity-thumb {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: #171717 center / cover no-repeat;
+}
+.stk-activity-body { flex: 1 1 auto; min-width: 0; }
+.stk-activity-title {
+  font-size: 13px;
+  color: #eee;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-activity-meta {
+  font-size: 11.5px;
+  color: #8b8b8b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-activity-flag .stk-activity-title { color: #ff8095; }
+.stk-activity-undo {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+>>>>>>> 9f9cd58 (Desktop: one hamburger, Ops carries the dot; flag for deletion gets Undo + Settings → History)
