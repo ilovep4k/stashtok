@@ -7467,6 +7467,10 @@ void main() {
          the active element: the spinner and the slow-load hint then sit on top
          of a clip that is visibly playing. Frames arriving are the truth. */
       if (!ready && video.readyState >= 3) setReady(true);
+      /* a paused player is not buffering. Pausing to add a tag or a marker
+         fires `waiting` on some clips, and the old condition (`!video.paused`)
+         meant the spinner could never be cleared again until you hit play. */
+      if (buffering && video.paused) setBuffering(false);
       if (buffering && !video.paused && video.readyState >= 3) setBuffering(false);
     };
 
@@ -7866,9 +7870,10 @@ void main() {
                 onTimeUpdate: active ? onTimeUpdate : undefined,
                 onPlay: active ? () => setPlaying(true) : undefined,
                 onPause: active ? () => setPlaying(false) : undefined,
-                onWaiting: active ? () => setBuffering(true) : undefined,
-                onStalled: active ? () => setBuffering(true) : undefined,
-                onSeeking: active ? () => setBuffering(true) : undefined,
+                onPause: active ? () => setBuffering(false) : undefined,
+                onWaiting: active ? (event) => { if (!event.currentTarget.paused) setBuffering(true); } : undefined,
+                onStalled: active ? (event) => { if (!event.currentTarget.paused) setBuffering(true); } : undefined,
+                onSeeking: active ? (event) => { if (!event.currentTarget.paused) setBuffering(true); } : undefined,
                 onSeeked: active ? () => setBuffering(false) : undefined,
                 onPlaying: active ? () => setBuffering(false) : undefined,
                 onLoadedData: active ? () => setBuffering(false) : undefined,
