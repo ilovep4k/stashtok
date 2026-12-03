@@ -3389,9 +3389,59 @@ void main() {
         return null;
       };
 
+      /* ?vrdebug=1 puts the numbers behind "not smooth" on the screen: which
+         source is feeding the texture, how big the texture and the render buffer
+         are, how long the upload costs and how many decoded frames a second the
+         device is actually giving us. Reading them off the phone beats guessing
+         whether decode, upload or the fragment shader is the wall. */
+      const DEBUG = (() => {
+        try { return /(^|[?&])vrdebug=1/.test(window.location.search); } catch (e) { return false; }
+      })();
+      /* ?vrdirect=1 forces the GPU-to-GPU copy even when the frame is wider than
+         the texture we wanted. On iOS the alternative (drawImage into a canvas,
+         then upload that) is a full 8K readback every frame - roughly 33 MB off
+         the GPU at 30 fps - so the direct path may well be the cheap one there,
+         if WebKit really zero-copies a video into a texture. One HUD reading
+         answers it; a browser that refuses the source demotes itself. */
+      const FORCE_DIRECT = (() => {
+        try { return /(^|[?&])vrdirect=1/.test(window.location.search); } catch (e) { return false; }
+      })();
+      let hud = null;
+      const hudInfo = { kind: "", vw: 0, vh: 0, texW: 0, texH: 0, direct: true, up: 0, decoded: 0, since: 0 };
+      const hudTick = () => {
+        if (!hud) return;
+        const el = performance.now() - hudInfo.since;
+        if (el < 500) return;
+        let buf = "-";
+        try {
+          const el2 = videoRef.current;
+          if (el2 && el2.buffered && el2.buffered.length) {
+            buf = (el2.buffered.end(el2.buffered.length - 1) - el2.currentTime).toFixed(1) + " s";
+          }
+        } catch (e) { /* ignore */ }
+        hud.textContent =
+          hudInfo.kind + " " + hudInfo.vw + "x" + hudInfo.vh + " -> " + hudInfo.texW + "x" + hudInfo.texH +
+          (hudInfo.direct ? " direct" : " via canvas") + "\n" +
+          "render " + canvas.width + "x" + canvas.height + " @dpr " + dprNow.toFixed(2) + "\n" +
+          "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
+          "copy+paint " + hudInfo.up.toFixed(1) + " ms/frame\n" +
+          "buffered " + buf;
+        hudInfo.decoded = 0;
+        hudInfo.since = performance.now();
+      };
+      let dprNow = 1;
+      if (DEBUG) {
+        hud = document.createElement("div");
+        hud.style.cssText = "position:absolute;left:0;top:0;z-index:2147483000;padding:4px 6px;" +
+          "font:11px/1.35 ui-monospace,SFMono-Regular,monospace;color:#7f7;background:rgba(0,0,0,.75);" +
+          "white-space:pre;pointer-events:none;border-radius:0 0 6px 0;max-width:100%";
+        hudInfo.since = performance.now();
+        if (canvas.parentNode) canvas.parentNode.appendChild(hud);
+      }
       let last = 0;
       let lastFrame = -1;
       let lastKind = "";
+      let upStart = 0;
       const frame = (now) => {
         if (now - last < 16) return;
         last = now;
@@ -3399,7 +3449,13 @@ void main() {
            canvas a third of the screen's resolution and the browser upscaled it,
            which is half of why the image looked aliased before the shader even
            ran. Bounded so a huge desktop pane cannot allocate an absurd buffer. */
-        let dpr = Math.min(3, window.devicePixelRatio || 1);
+        /* A phone's shader is the expensive part, not the video: this fragment
+           shader runs atan/asin/sqrt per output pixel, and at dpr 3 a full-screen
+           portrait canvas is ~3 MP of that sixty times a second, which an iPhone
+           GPU will not hold (the ready-made web players cap at 2 for the same
+           reason). 2x of the CSS size is still more pixels than the panel has. */
+        const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+        let dpr = Math.min(coarse ? 2 : 3, window.devicePixelRatio || 1);
         const cssW = canvas.clientWidth || 640;
         const cssH = canvas.clientHeight || 360;
         /* 8 MP: covers a tablet at dpr 2 (5.6 MP) without letting a huge desktop
@@ -3412,6 +3468,7 @@ void main() {
           canvas.width = w;
           canvas.height = h;
         }
+        dprNow = dpr;
         const source = pickSource();
         if (!source) return;
         const kind = source === fallback ? "preview" : "master";
@@ -3440,6 +3497,7 @@ void main() {
            re-uploaded when a new frame has actually been decoded */
         if (source.currentTime === lastFrame) {
           paint();
+          hudTick();
           return;
         }
         lastFrame = source.currentTime;
@@ -3452,8 +3510,7 @@ void main() {
            by what this GPU will hold. */
         let wanted = Math.max(720, Math.min(maxTex, Math.round(w * 1.15 * 3)));
         /* a phone gets 2K and no more: see VR_PHONE_MAX_W */
-        const phone = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-        if (phone) wanted = Math.min(wanted, VR_PHONE_MAX_W);
+        if (coarse) wanted = Math.min(wanted, VR_PHONE_MAX_W);
         const texW = Math.min(vw, wanted);
         const texH = Math.max(2, Math.round((texW * vh) / Math.max(1, vw)));
         const master = videoRef.current;
@@ -3462,8 +3519,9 @@ void main() {
           const want = master.currentTime % fallback.duration;
           if (Math.abs(fallback.currentTime - want) > 1.5) fallback.currentTime = want;
         }
+        upStart = performance.now();
         gl.bindTexture(gl.TEXTURE_2D, tex);
-        if (vw <= wanted && direct) {
+        if ((vw <= wanted || FORCE_DIRECT) && direct) {
           /* Nothing to resize, so hand the decoded frame to the GPU directly: one
              GPU-to-GPU copy and no CPU scaling at all. This is the cheap path and
              it is only taken when the frame already fits the texture we want -
@@ -3482,6 +3540,16 @@ void main() {
           uploadScaled(texW, texH);
         }
         paint();
+        if (DEBUG) {
+          /* smoothed: one slow frame is not a signal, a steady 40 ms is */
+          const up = performance.now() - upStart;
+          hudInfo.up = hudInfo.up ? hudInfo.up * 0.85 + up * 0.15 : up;
+          hudInfo.kind = kind;
+          hudInfo.vw = vw; hudInfo.vh = vh; hudInfo.texW = texW; hudInfo.texH = texH;
+          hudInfo.direct = direct;
+          hudInfo.decoded += 1;
+          hudTick();
+        }
 
         function uploadScaled(width, height) {
           if (scratch.width !== width || scratch.height !== height) {
@@ -3602,6 +3670,7 @@ void main() {
           try { fallback.pause(); } catch (e) { /* ignore */ }
           if (fallback.parentNode) fallback.parentNode.removeChild(fallback);
         }
+        if (hud && hud.parentNode) hud.parentNode.removeChild(hud);
         cancelAnimationFrame(raf);
         const lose = gl.getExtension("WEBGL_lose_context");
         if (lose) lose.loseContext();
