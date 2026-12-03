@@ -1,6 +1,6 @@
 name: StashTok
 description: Full-screen, TikTok-style vertical feed for your scenes and markers, with pinch zoom, swipe navigation, hold-to-fast-forward and a marker scrub bar.
-version: 0.2.8
+version: 0.2.9
 url: https://github.com/ilovep4k/stashtok
 ui:
   # Stash serves this directory as static files on its own origin, which is how
@@ -49,6 +49,14 @@ settings:
   longSceneSeconds:
     displayName: Long scene threshold (seconds)
     description: Scenes longer than this get a random start point when they have no markers.
+    type: NUMBER
+  shortStart:
+    displayName: Mid-clip start for short scenes
+    description: Scenes between the short-scene floor and the long-scene threshold open at 10%, 20% or 30% instead of the beginning. Off by default — experimental.
+    type: BOOLEAN
+  shortSceneSeconds:
+    displayName: Short scene floor (seconds)
+    description: How short a scene must be to still count as short content for the mid-clip start above. Default 90.
     type: NUMBER
   autoplayMuted:
     displayName: Start muted

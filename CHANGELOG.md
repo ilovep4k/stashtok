@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.9 - 2026-12-02
+
+- **Short scenes can skip their intro too, gently.** Two new settings (both in
+  Stash's plugin settings, the first one off by default): *Mid-clip start for
+  short scenes* and *Short scene floor (seconds)*. With it on, a clip between
+  the floor (90 s) and the long-scene threshold opens at 10 %, 20 % or 30 % —
+  it never lands past a third, so short content cannot start at the payoff.
+  Long scenes are unchanged (20/40/60/80 %), markers still win, and with the
+  toggle off nothing moves.
+
 ## 0.2.8 - 2026-12-02
 
 - **The gap above the desktop scrubber is 5 px, same as mobile.** The handle

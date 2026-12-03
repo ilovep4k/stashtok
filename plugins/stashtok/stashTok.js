@@ -631,6 +631,13 @@
       const fifth = 1 + Math.floor(Math.random() * 4);
       return Math.floor((duration * fifth) / 5);
     }
+    /* opt-in: a short clip still skips its intro, but only into the first
+       third — 10 / 20 / 30 % — so it never lands near the payoff */
+    const shortFloor = Number(cfg.shortSceneSeconds) || 90;
+    if (cfg.shortStart && duration > shortFloor) {
+      const third = 1 + Math.floor(Math.random() * 3);
+      return Math.floor((duration * third) / 10);
+    }
     return 0;
   }
 
@@ -2130,6 +2137,10 @@
       autoplayMuted: raw.autoplayMuted !== false,
       randomStart: raw.randomStart !== false,
       longSceneSeconds: Number(raw.longSceneSeconds) || 300,
+      /* experimental: short clips get a gentler version of the same trick —
+         a third of the way in at most, never past it */
+      shortStart: raw.shortStart === true,
+      shortSceneSeconds: Number(raw.shortSceneSeconds) || 90,
       flagTag: raw.flagTag || "stashtok-delete",
       doubleTapHeart: raw.doubleTapHeart !== false,
       sfw: raw.sfw === true,
