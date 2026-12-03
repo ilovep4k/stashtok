@@ -26,9 +26,9 @@ INDEX = """<!doctype html>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>StashTok</title>
-    <link rel="preload" as="style" href="stashTok.css" />
-    <link rel="stylesheet" href="stashTok.css" />
-    <link rel="preload" as="script" href="stashTok.js" />
+    <link rel="preload" as="style" href="stashTok.css?v={version}" />
+    <link rel="stylesheet" href="stashTok.css?v={version}" />
+    <link rel="preload" as="script" href="stashTok.js?v={version}" />
     <style>
       html, body { margin: 0; padding: 0; background: #000; color: #fff; overflow: hidden; }
       #root { height: 100dvh; }
@@ -43,7 +43,7 @@ INDEX = """<!doctype html>
     <script src="react-dom.js"></script>
     <script src="shim.js"></script>
     <script src="icons.js"></script>
-    <script src="stashTok.js"></script>
+    <script src="stashTok.js?v={version}"></script>
     <script>window.__stkBoot && window.__stkBoot();</script>
   </body>
 </html>
@@ -110,7 +110,13 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     for name in ("stashTok.js", "stashTok.css", "icons.js"):
         shutil.copy2(PLUGIN / name, OUT / name)
-    (OUT / "index.html").write_text(INDEX)
+    version = "0"
+    for line in (PLUGIN / "stashtok.yml").read_text().splitlines():
+        if line.startswith("version:"):
+            version = line.split(":", 1)[1].strip()
+    # the plugin bodies carry no cache-buster of their own, so the page stamps
+    # the manifest version onto its own asset URLs
+    (OUT / "index.html").write_text(INDEX.replace("{version}", version))
     (OUT / "shim.js").write_text(SHIM)
     for name in ("react.js", "react-dom.js"):
         source = VENDOR / name
