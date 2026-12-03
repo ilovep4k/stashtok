@@ -399,10 +399,32 @@
   /** lazy thumbnail: a CSS background-image is fetched immediately even when the card
       is far off screen; a real <img> with loading=lazy never even requests it. */
   function Thumb({ src, className }) {
+    /* Only the window around the viewport holds an image. `loading=lazy` stops
+       far tiles from being requested, but nothing ever released them again: a
+       500-tile page kept ~42 decoders and their decoded bitmaps alive, and a
+       long scroll accumulated hundreds. This drops the src two screens away and
+       re-attaches it on the way back (the HTTP cache makes that cheap). */
+    const ref = useRef(null);
+    const [near, setNear] = useState(false);
+    useEffect(() => {
+      const el = ref.current;
+      if (!el) return undefined;
+      if (typeof IntersectionObserver === "undefined") {
+        setNear(true);
+        return undefined;
+      }
+      const io = new IntersectionObserver((entries) => setNear(entries[0].isIntersecting), {
+        rootMargin: "200% 0px 200% 0px",
+        threshold: 0,
+      });
+      io.observe(el);
+      return () => io.disconnect();
+    }, [src]);
     if (!src) return null;
     return h("img", {
+      ref,
       className: "stk-thumb" + (className ? " " + className : ""),
-      src,
+      src: near ? src : undefined,
       alt: "",
       loading: "lazy",
       decoding: "async",
