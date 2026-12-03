@@ -11401,6 +11401,26 @@ void main() {
 
     const [mediaQuery, setMediaQuery] = useState("");
     const [pageSearch, setPageSearch] = useState(false);
+    /* how a tile shows its media: fill crops to the square, fit leaves the whole
+       frame visible inside it. Long-press the view button to choose. */
+    const [fitMode, setFitMode] = useState(() => {
+      try {
+        return window.localStorage.getItem("stashTok.fitMode") === "fit" ? "fit" : "fill";
+      } catch (error) {
+        return "fill";
+      }
+    });
+    const [viewMenu, setViewMenu] = useState(false);
+    const viewHold = useRef({ timer: null, fired: false });
+    function chooseFit(next) {
+      setFitMode(next);
+      setViewMenu(false);
+      try {
+        window.localStorage.setItem("stashTok.fitMode", next);
+      } catch (error) {
+        /* ignore */
+      }
+    }
     const [view, setView] = useState(() => {
       try {
         const saved = window.localStorage.getItem("stashTok.view.v1");
@@ -12470,7 +12490,10 @@ void main() {
     return h(
       "div",
       {
-        className: "stk-page stk-profile" + (view === "five" ? " stk-view-five" : ""),
+        className:
+          "stk-page stk-profile" +
+          (view === "five" ? " stk-view-five" : "") +
+          (fitMode === "fit" ? " stk-fit" : ""),
         style: { padding: 0 },
         ref: pageRef,
         onScroll: (event) => {
@@ -12815,12 +12838,44 @@ void main() {
               {
                 type: "button",
                 className: "stk-tabtool",
-                title: view === "card" ? "Card view" : view === "five" ? "Five across" : "Three across",
+                title: "View · long-press for fit or fill",
                 "aria-label": "Change view",
-                onClick: cycleView,
+                onPointerDown: () => {
+                  viewHold.current.fired = false;
+                  window.clearTimeout(viewHold.current.timer);
+                  viewHold.current.timer = window.setTimeout(() => {
+                    viewHold.current.fired = true;
+                    setViewMenu(true);
+                  }, 450);
+                },
+                onPointerUp: () => window.clearTimeout(viewHold.current.timer),
+                onPointerLeave: () => window.clearTimeout(viewHold.current.timer),
+                onClick: () => {
+                  window.clearTimeout(viewHold.current.timer);
+                  if (viewHold.current.fired) {
+                    viewHold.current.fired = false;
+                    return;
+                  }
+                  cycleView();
+                },
               },
               h(Icon, { name: view === "card" ? "cards" : view === "five" ? "gallery" : "grid", size: 18 })
-            )
+            ),
+            viewMenu &&
+              h(
+                React.Fragment,
+                null,
+                h("div", { className: "stk-vmenu-scrim", onClick: () => setViewMenu(false) }),
+                h(
+                  "div",
+                  { className: "stk-vmenu", role: "menu" },
+                  h("h4", null, "Grid"),
+                  h("button", { type: "button", className: "stk-vmenu-row" + (fitMode === "fill" ? " stk-on" : ""), onClick: () => chooseFit("fill") },
+                    "Fill"),
+                  h("button", { type: "button", className: "stk-vmenu-row" + (fitMode === "fit" ? " stk-on" : ""), onClick: () => chooseFit("fit") },
+                    "Fit")
+                )
+              )
           )
         )
       ),
