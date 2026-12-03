@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.12 - 2026-12-02
+
+- The favourite-performer dose now runs on its own setting instead of waiting
+  for one of the old per-axis toggles to be on. Verified against a live pool:
+  the pinned scenes land at positions 20, 40, 60, 80, 100 — gaps of exactly 20
+  — with a handful of extra ones arriving by chance in the random draw.
+
 ## 0.2.11 - 2026-12-02
 
 - **Favourite performers became a dose instead of a share.** The old weighted

@@ -1243,7 +1243,10 @@
   async function algoRuns(spec, cfg, body) {
     const algo = effectiveAlgo(spec, cfg);
     const wanted = ["favorites", "performers", "recent"].filter((k) => algo[k]);
-    if (!wanted.length) return null;
+    /* the favourite-performer dose is its own setting, so it runs even when the
+       old per-axis toggles are all off — the early return has to wait for it */
+    const every = Math.max(0, Number(cfg && cfg.favPerformerEvery != null ? cfg.favPerformerEvery : 20));
+    if (!wanted.length && !(every > 0)) return null;
     const slices = [];
     if (wanted.indexOf("favorites") >= 0) {
       slices.push({ extra: "rating100: { value: 0, modifier: GREATER_THAN }", sort: "random" });
@@ -1251,7 +1254,6 @@
     /* favourite performers are a dose, not a share: "one in every N clips"
        asks for exactly ceil(pool / N) of them and drawPool splices them in at
        that cadence, so the rate is what the setting says on every page. */
-    const every = Math.max(0, Number(cfg && cfg.favPerformerEvery != null ? cfg.favPerformerEvery : 20));
     if (every > 0) {
       const ids = await favouritePerformerIds();
       if (ids.length) {
