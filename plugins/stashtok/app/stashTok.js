@@ -172,6 +172,7 @@
     verified: "M12 2.3l2.5 1.4 2.9-.2 1.2 2.6 2.4 1.6-1 2.8 1 2.8-2.4 1.6-1.2 2.6-2.9-.2L12 21.7l-2.5-1.4-2.9.2-1.2-2.6-2.4-1.6 1-2.8-1-2.8 2.4-1.6 1.2-2.6 2.9.2L12 2.3zM8.5 12.1l2.3 2.3 4.7-4.8",
     /* horizontal ellipsis: the performer menu */
     more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
+    keyboard: "M3 7.5h18v9H3zM6 10.5h.01M9 10.5h.01M12 10.5h.01M15 10.5h.01M18 10.5h.01M7 14h10",
     /* two squares: find duplicate images */
     dupe: "M9 9h11v11H9zM5 15V4h11",
     link: "M10 14l4-4M9.2 11.4 7 13.6a3.6 3.6 0 1 0 5.1 5.1L14.3 16.5M14.8 12.6 17 10.4a3.6 3.6 0 1 0-5.1-5.1L9.7 7.5",
@@ -1019,6 +1020,30 @@
    * 18-27 s / 2.4 MB, hence the cap: when the pool runs dry another draw is
    * appended, so the feed keeps going without ever re-fetching the library.
    * Re-shuffle bumps POOL_EPOCH, which lands on a different pool key. */
+  /* the deck's keyboard sheet. One row per key the feed actually listens for —
+     adding a shortcut here without wiring it in the handler is the only way this
+     can lie, so keep the two lists in step. */
+  const SHORTCUTS = [
+    ["Space / K", "Play or pause"],
+    ["↑ ↓ / Tab", "Previous or next clip"],
+    ["Home / End", "First or last clip"],
+    ["← →", "Seek 5 seconds (Shift: 10% of the clip)"],
+    [", .", "Nudge one frame back or forward"],
+    ["1 – 9", "Jump to that tenth of the clip"],
+    ["0", "Back to the start"],
+    ["L", "Heart the scene"],
+    ["F", "Flag for delete"],
+    ["T", "Open the tag sheet"],
+    ["M", "Add a marker at the playhead"],
+    ["I", "Details panel"],
+    ["O", "Open the scene in Stash"],
+    ["R", "Refresh the feed"],
+    ["/", "Search"],
+    ["V", "VR mode"],
+    ["Enter", "Open the performer"],
+    ["Esc", "Close what is open, then go back"],
+  ];
+
   /* how long auto-scroll dwells on a clip; the quick menu prints this number */
   const AUTOSCROLL_MS = 10000;
   const POOL_SIZE = 400;
@@ -3823,6 +3848,7 @@ void main() {
        Performers page, opened by the little button that appears on hover */
     const [photoFor, setPhotoFor] = useState(null);
     const [railPhoto, setRailPhoto] = useState(null);
+    const [shortcuts, setShortcuts] = useState(false);
 
     /* a press anywhere outside the menu closes it. Capture phase and on the
        document, because the stage stops pointer events from bubbling — a
@@ -8270,6 +8296,35 @@ void main() {
         /* the pinch-zoom readout ("1.5x" / "2x") used to sit here; the user read it
            as a leftover speed control and asked for it to go */
 
+        shortcuts &&
+          h(
+            Portal,
+            null,
+            h("div", { className: "stk-photo-backdrop", onClick: () => setShortcuts(false) }),
+            h(
+              "div",
+              { className: "stk-keys-modal", role: "dialog", "aria-modal": "true", onClick: (event) => event.stopPropagation() },
+              h("h1", { className: "stk-sheet-title" }, "Keyboard shortcuts"),
+              h(
+                "button",
+                { className: "stk-sheet-close", type: "button", onClick: () => setShortcuts(false), "aria-label": "Close" },
+                h(Icon, { name: "x", size: 18 })
+              ),
+              h(
+                "div",
+                { className: "stk-keys" },
+                SHORTCUTS.map(([keys, what]) =>
+                  h(
+                    "div",
+                    { key: keys, className: "stk-keys-row" },
+                    h("kbd", null, keys),
+                    h("span", null, what)
+                  )
+                )
+              )
+            )
+          ),
+
         photoFor &&
           h(PerformerPhotoPicker, {
             performer: photoFor,
@@ -8407,6 +8462,17 @@ void main() {
             ),
             h("span", { className: "stk-deck-spacer" }),
             h("span", { className: "stk-deck-count" }, (index + 1) + " / " + items.length),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-deck-btn",
+                title: "Keyboard shortcuts",
+                "aria-label": "Keyboard shortcuts",
+                onClick: () => setShortcuts(true),
+              },
+              h(Icon, { name: "keyboard", size: 17 })
+            ),
             h(
               "button",
               {

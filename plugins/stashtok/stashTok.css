@@ -7877,3 +7877,53 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 /* the expanded scrub band still needs its height; it is declared after the
    28 px rule above, which would otherwise win on equal specificity */
 .stk-desktop .stk-timeline.stk-open { height: 58px; }
+
+/* the desktop gap is 5 px, like mobile: the block rides into the (transparent)
+   grab band, and z-index keeps its text clickable above the scrub area */
+.stk-desktop .stk-info { bottom: 56px; z-index: 31; }
+
+/* keyboard shortcuts sheet */
+.stk-keys-modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9401;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(520px, 92vw);
+  max-height: 80vh;
+  padding: 18px 20px 16px;
+  background: #101010;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 18px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .7);
+}
+.stk-keys {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+}
+.stk-keys-row {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  gap: 12px;
+  align-items: center;
+  padding: 7px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+}
+.stk-keys-row kbd {
+  justify-self: start;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #1d1d1f;
+  border: 1px solid rgba(255, 255, 255, .14);
+  border-bottom-width: 2px;
+  color: #eaeaea;
+  font: inherit;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stk-keys-row span { font-size: 12.5px; color: rgba(255, 255, 255, .8); }

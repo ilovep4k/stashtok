@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.8 - 2026-12-02
+
+- **The gap above the desktop scrubber is 5 px, same as mobile.** The handle
+  block rides into the transparent grab band (z-index keeps its text clickable
+  above the scrub area) instead of leaving 27 px of air.
+- **A keyboard glyph next to the clip counter** opens a sheet of every shortcut
+  the feed listens for — 18 rows, keys on the left, action on the right. The
+  list is a constant next to the handler; adding one without the other is the
+  only way it can lie.
+
 ## 0.2.7 - 2026-12-02
 
 - **The gap above the scrubber is a phone thing.** On desktop the 44 px grab
