@@ -10045,21 +10045,14 @@ void main() {
     return h(
       Portal,
       null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
       h(
-        "div",
+        Dialog,
         {
-          className:
-            "stk-sheet stk-photo-actions" + (step === "performer" || step === "photo" ? " stk-photo-pick" : ""),
-          ref: dialogRef,
-          onClick: (event) => event.stopPropagation(),
+          title: label,
+          className: "stk-photo-actions" + (step === "performer" || step === "photo" ? " stk-photo-pick" : ""),
+          onClose,
+          sheetRef: dialogRef,
         },
-        h(
-          "h3",
-          null,
-          h("span", null, label),
-          h("button", { className: "stk-btn", onClick: onClose, "aria-label": "Close" }, h(Icon, { name: "x", size: 16 }))
-        ),
         performers.length > 0 &&
           h(
             "div",
@@ -10651,18 +10644,8 @@ void main() {
     const byHeight = Math.floor((boxH - GAP * (ROWS - 1)) / ROWS / 0.5625);
     const TILE = Math.max(64, Math.min(byWidth, byHeight));
     return h(
-      React.Fragment,
-      null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
-      h(
-        "div",
-        { className: "stk-sheet stk-contact-sheet", onClick: (event) => event.stopPropagation() },
-        h(
-          "h3",
-          null,
-          h("span", null, "Contact sheet"),
-          h("button", { className: "stk-btn", onClick: onClose }, h(Icon, { name: "x", size: 16 }))
-        ),
+      Dialog,
+      { title: "Contact sheet", className: "stk-contact-sheet", onClose },
         !tiles
           ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
           : h(
@@ -10702,7 +10685,6 @@ void main() {
                 );
               })
             )
-      )
     );
   }
 
@@ -12501,12 +12483,14 @@ void main() {
       /* ---- duplicate report ------------------------------------------ */
       dupes &&
         h(
-          "div",
-          { className: "stk-sheet-backdrop", onClick: () => setDupes(null) },
-          h(
-            "div",
-            { className: "stk-sheet stk-dupe-sheet", onClick: (event) => event.stopPropagation() },
-            h("h4", null, "Duplicates"),
+          Dialog,
+          {
+            /* this sheet has never had a close glyph: the report ends in its own
+               Close button, and the backdrop dismisses it */
+            head: h("h4", null, "Duplicates"),
+            className: "stk-dupe-sheet",
+            onClose: () => setDupes(null),
+          },
             h(
               "p",
               { className: "stk-dupe-note" },
@@ -12553,7 +12537,6 @@ void main() {
               );
             }),
             h("button", { type: "button", className: "stk-xbtn", style: { marginTop: 12 }, onClick: () => setDupes(null) }, "Close")
-          )
         ),
 
       attrOpen && attrSheet(),
@@ -15278,13 +15261,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     }
 
     return h(
-      React.Fragment,
-      null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
-      h(
-        "div",
-        { className: "stk-sheet", ref: dialogRef, onClick: (event) => event.stopPropagation() },
-        h("h3", null, h("span", null, spec ? "Edit feed" : "New feed"), h("button", { className: "stk-btn", onClick: onClose }, h(Icon, { name: "x", size: 16 }))),
+      Dialog,
+      { title: spec ? "Edit feed" : "New feed", onClose, sheetRef: dialogRef },
 
         h("h4", null, "Name"),
         h("input", {
@@ -15488,7 +15466,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
               )
             )
           )
-      )
     );
   }
 
@@ -20463,18 +20440,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
 
         feedOptions &&
           h(
-            React.Fragment,
-            null,
-            h("div", { className: "stk-sheet-backdrop", onClick: () => setFeedOptions(false) }),
-            h(
-              "div",
-              { className: "stk-sheet", ref: feedOptionsRef, onClick: (event) => event.stopPropagation() },
-              h(
-                "h3",
-                null,
-                h("span", null, "Feed"),
-                h("button", { className: "stk-btn", onClick: () => setFeedOptions(false) }, h(Icon, { name: "x", size: 16 }))
-              ),
+            Dialog,
+            { title: "Feed", onClose: () => setFeedOptions(false), sheetRef: feedOptionsRef },
               h("p", { className: "stk-sub" }, "Long-press Feed to pick what it shows."),
               feedOptionRows.map((row) =>
                 h(
@@ -20491,23 +20458,12 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                   h("small", null, row.note)
                 )
               )
-            )
           ),
 
         navPicker &&
           h(
-            React.Fragment,
-            null,
-            h("div", { className: "stk-sheet-backdrop", onClick: () => setNavPicker(null) }),
-            h(
-              "div",
-              { className: "stk-sheet", ref: navPickerRef, onClick: (event) => event.stopPropagation() },
-              h(
-                "h3",
-                null,
-                h("span", null, "Navigation button"),
-                h("button", { className: "stk-btn", onClick: () => setNavPicker(null) }, h(Icon, { name: "x", size: 16 }))
-              ),
+            Dialog,
+            { title: "Navigation button", onClose: () => setNavPicker(null), sheetRef: navPickerRef },
               h("p", { className: "stk-sub" }, "Long-press any nav button except Feed to change what it opens."),
               NAV_OPTIONS.map((option) =>
                 h(
@@ -20527,7 +20483,6 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                   h("span", null, option.id === navPicker.id ? "current" : "")
                 )
               )
-            )
           ),
 
         tab !== "settings" && tab !== "home" && tab !== "feed" &&
