@@ -22,6 +22,7 @@
   <pre id="out">native playback test — plain &lt;video&gt;, no WebGL, no canvas.
 measures what this device can decode and present on its own.</pre>
   <video id="v" playsinline muted loop></video>
+  <pre id="caps">capabilities …</pre>
 </div>
 <script>
 /* Native playback benchmark: this page deliberately does NOT draw anything.
@@ -84,6 +85,48 @@ measures what this device can decode and present on its own.</pre>
     if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(tick);
     setInterval(paint, 1000);
   }
+
+  /* Check A from the research note: does Safari believe it can play these at
+     60 fps, and does it think they are *smooth*? Safari answers from the level
+     in the codec string, so the numbers below are the levels we would target
+     for a one-eye copy. hvc1 1.6 = HEVC Main, 2.4 = Main 10. */
+  (function caps() {
+    var el = document.getElementById("caps");
+    var rows = [
+      ["8K SBS (as stored)", 8192, 4096, 186, "60"],
+      ["5400 wide", 5400, 2700, 180, "60"],
+      ["one eye 4096²", 4096, 4096, 180, "60"],
+      ["one eye 2880²", 2880, 2880, 153, "60"],
+      ["4K SBS h264", 3840, 1920, 0, "30"]
+    ];
+    if (!navigator.mediaCapabilities || !navigator.mediaCapabilities.decodingInfo) {
+      el.textContent = "mediaCapabilities.decodingInfo: not available in this browser";
+      return;
+    }
+    el.textContent = "capabilities (supported / smooth / efficient)\n";
+    rows.forEach(function (r) {
+      if (!r[4]) return;
+      /* hvc1.<profile>.<compat>.L<level>.B0: L186 = level 6.1, L153 = 5.1.
+         Main (1.6) and Main 10 (2.4) both, because a 10-bit master is the
+         usual reason a decoder refuses a file it otherwise plays. */
+      var isH264 = r[0].indexOf("h264") >= 0;
+      var types = isH264
+        ? ['video/mp4; codecs="avc1.640033"']
+        : ['video/mp4; codecs="hvc1.1.6.L' + r[3] + '.B0"', 'video/mp4; codecs="hvc1.2.4.L' + r[3] + '.B0"'];
+      types.forEach(function (type) {
+        navigator.mediaCapabilities.decodingInfo({
+          type: "file",
+          video: { contentType: type, width: r[1], height: r[2], bitrate: 80e6, framerate: Number(r[4]) }
+        }).then(function (res) {
+          el.textContent += r[0] + "  " + type.replace('video/mp4; codecs=', "") + "  " +
+            (res.supported ? "supported" : "NO") + " / " + (res.smooth ? "smooth" : "not smooth") +
+            " / " + (res.powerEfficient ? "efficient" : "not efficient") + "\n";
+        }).catch(function (e) {
+          el.textContent += r[0] + "  " + type + "  error " + e.message + "\n";
+        });
+      });
+    });
+  })();
 
   document.getElementById("go").addEventListener("click", start);
   if (idEl.value) start();

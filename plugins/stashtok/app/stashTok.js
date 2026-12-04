@@ -3444,24 +3444,31 @@ void main() {
           (TEX_OVERRIDE ? " tex=" + TEX_OVERRIDE : "") + "\n" +
           "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
           (presentedTotal ? "presented " + ((presentedTotal - presentedShown) * 1000 / el).toFixed(1) + " fps\n" : "") +
-          "copy+paint " + hudInfo.up.toFixed(1) + " ms/frame\n" +
+          "copy+paint " + hudInfo.up.toFixed(1) + " ms" + (DEBUG ? " (synced)" : "") + "\n" +
           "buffered " + buf;
         hudInfo.decoded = 0;
         presentedShown = presentedTotal;
         hudInfo.since = performance.now();
       };
       let dprNow = 1;
+      const dbgPx = DEBUG ? new Uint8Array(4) : null;
       /* What the media pipeline itself thinks it did. `decoded` above only
          says the clock moved; requestVideoFrameCallback counts frames the
          compositor actually presented, which is the number a stutter is
          measured in - and the gap between the two is the decoder's own drop. */
       let presentedTotal = 0;
       let presentedShown = 0;
+      /* rVFC firing is the only trustworthy "a new frame reached the page"
+         signal Safari gives us; currentTime is a clock and runs ahead of the
+         decoder (the research note's finding B). This counter drives uploads. */
+      let frameSeq = 0;
+      let lastSeq = -1;
       const trackVideo = (el) => {
         if (!el || typeof el.requestVideoFrameCallback !== "function" || el.__stkTracked) return;
         el.__stkTracked = true;
         const tick = (now, meta) => {
           presentedTotal = (meta && meta.presentedFrames) || (presentedTotal + 1);
+          frameSeq += 1;
           el.requestVideoFrameCallback(tick);
         };
         el.requestVideoFrameCallback(tick);
@@ -3528,14 +3535,26 @@ void main() {
           gl.uniform1f(u.aspect, canvas.width / canvas.height);
           gl.uniform1i(u.kind, layout === "equirect" ? 1 : 0);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          /* The upload above only *queues* GPU work, so timing it measures
+             nothing (the research note's point about the 0.2 ms reading).
+             With ?vrdebug=1 a 1-pixel readPixels forces the GPU to finish, so
+             the number becomes real cost - at the price of stalling the
+             pipeline, which is why it is debug only. */
+          if (DEBUG) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dbgPx);
         };
+        trackVideo(source);
         /* a 30fps source does not need 60 uploads a second: the texture is only
-           re-uploaded when a new frame has actually been decoded */
-        if (source.currentTime === lastFrame) {
+           re-uploaded when a new frame has actually been decoded. Where rVFC is
+           available it decides that, not the clock. */
+        const fresh = typeof source.requestVideoFrameCallback === "function"
+          ? frameSeq !== lastSeq
+          : source.currentTime !== lastFrame;
+        if (!fresh) {
           paint();
           hudTick();
           return;
         }
+        lastSeq = frameSeq;
         lastFrame = source.currentTime;
         const vw = source.videoWidth || 1920;
         const vh = source.videoHeight || 960;
@@ -3559,7 +3578,7 @@ void main() {
         upStart = performance.now();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         let usedDirect = false;
-        if ((vw <= wanted || FORCE_DIRECT) && direct) {
+        if (direct && vw <= maxTex) {
           /* Nothing to resize, so hand the decoded frame to the GPU directly: one
              GPU-to-GPU copy and no CPU scaling at all. This is the cheap path and
              it is only taken when the frame already fits the texture we want -
