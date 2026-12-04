@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Native playback test</title>
+  <style>
+    html, body { margin: 0; background: #000; color: #ddd; font: 13px -apple-system, system-ui, sans-serif; }
+    #wrap { padding: 10px 12px; }
+    input { font: inherit; width: 78px; padding: 6px 8px; background: #111; color: #eee; border: 1px solid #333; border-radius: 8px; }
+    button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid #333; background: #222; color: #eee; }
+    pre { margin: 10px 0 0; padding: 8px 10px; background: #06120a; color: #7f7; border-radius: 8px; white-space: pre-wrap; font: 12px/1.4 ui-monospace, monospace; }
+    video { width: 100%; display: block; background: #000; margin-top: 10px; }
+  </style>
+</head>
+<body>
+<div id="wrap">
+  <div style="display:flex;gap:8px;align-items:center">
+    scene <input id="id" value="" inputmode="numeric" />
+    <button id="go">play</button>
+  </div>
+  <pre id="out">native playback test — plain &lt;video&gt;, no WebGL, no canvas.
+measures what this device can decode and present on its own.</pre>
+  <video id="v" playsinline muted loop></video>
+</div>
+<script>
+/* Native playback benchmark: this page deliberately does NOT draw anything.
+   The video element is composited by the browser exactly like any other
+   video, so its presented frame rate is the decoder's own ceiling. Compare it
+   with the VR view's HUD: if this is smooth and the HUD is not, the file
+   decodes fine and the player's upload path is what costs the frames. */
+(function () {
+  var out = document.getElementById("out");
+  var vid = document.getElementById("v");
+  var idEl = document.getElementById("id");
+  var presented = 0, lastPresented = 0, since = 0, samples = [], meta = null;
+
+  var q = new URLSearchParams(location.search);
+  if (q.get("scene")) idEl.value = q.get("scene");
+  if (q.get("id")) idEl.value = q.get("id");
+
+  function line(title, body) { return title + ": " + body + "\n"; }
+
+  function paint() {
+    var el = performance.now() - since;
+    var fps = (presented - lastPresented) * 1000 / el;
+    samples.push(fps);
+    if (samples.length > 10) samples.shift();
+    var avg = samples.reduce(function (a, b) { return a + b; }, 0) / samples.length;
+    var text = "";
+    text += line("src", vid.currentSrc ? "yes" : "-");
+    text += line("size", (vid.videoWidth || 0) + "x" + (vid.videoHeight || 0));
+    text += line("ready", vid.readyState + (vid.error ? " error " + vid.error.code : ""));
+    text += line("time", vid.currentTime.toFixed(2) + " / " + (vid.duration || 0).toFixed(1));
+    text += line("presented", fps.toFixed(1) + " fps  (avg " + avg.toFixed(1) + ")");
+    text += line("frames", String(presented));
+    if (meta) {
+      text += line("frame meta", (meta.width || 0) + "x" + (meta.height || 0));
+      if (meta.processingDuration != null) text += line("decode ms", (meta.processingDuration * 1000).toFixed(1));
+    }
+    if (vid.getVideoPlaybackQuality) {
+      var qy = vid.getVideoPlaybackQuality();
+      text += line("quality", qy.totalVideoFrames + " total, " + qy.droppedVideoFrames + " dropped");
+    }
+    out.textContent = text;
+    lastPresented = presented;
+    since = performance.now();
+  }
+
+  function tick(now, m) {
+    meta = m;
+    presented = (m && m.presentedFrames) || (presented + 1);
+    vid.requestVideoFrameCallback(tick);
+  }
+
+  function start() {
+    var id = (idEl.value || "").replace(/\D/g, "");
+    if (!id) return;
+    presented = lastPresented = 0; samples = []; meta = null; since = performance.now();
+    out.textContent = "loading scene " + id + " ...";
+    vid.src = "/scene/" + id + "/stream";
+    var p = vid.play();
+    if (p && p.catch) p.catch(function (e) { out.textContent = "play() refused: " + e.message; });
+    if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(tick);
+    setInterval(paint, 1000);
+  }
+
+  document.getElementById("go").addEventListener("click", start);
+  if (idEl.value) start();
+})();
+</script>
+</body>
+</html>
