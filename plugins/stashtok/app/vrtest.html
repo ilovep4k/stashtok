@@ -75,11 +75,12 @@ measures what this device can decode and present on its own.</pre>
   }
 
   function start() {
+    var direct = q.get("url");
     var id = (idEl.value || "").replace(/\D/g, "");
-    if (!id) return;
+    if (!direct && !id) return;
     presented = lastPresented = 0; samples = []; meta = null; since = performance.now();
-    out.textContent = "loading scene " + id + " ...";
-    vid.src = "/scene/" + id + "/stream";
+    out.textContent = "loading " + (direct || ("scene " + id)) + " ...";
+    vid.src = direct || ("/scene/" + id + "/stream");
     var p = vid.play();
     if (p && p.catch) p.catch(function (e) { out.textContent = "play() refused: " + e.message; });
     if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback(tick);
@@ -129,7 +130,7 @@ measures what this device can decode and present on its own.</pre>
   })();
 
   document.getElementById("go").addEventListener("click", start);
-  if (idEl.value) start();
+  if (idEl.value || q.get("url")) start();
 })();
 </script>
 </body>
