@@ -3395,6 +3395,7 @@ void main() {
          small preview mid-playback. The preview is only for a master that never
          decodes at all, and only after a grace period. */
       let masterSeen = false;
+      let lastKick = 0;
       const opened = Date.now();
       const pickSource = () => {
         const master = videoRef.current;
@@ -3404,6 +3405,19 @@ void main() {
         }
         if (master && master.error && usable(fallback)) return fallback;
         if (masterSeen) return master;
+        /* A master only decodes while it is actually playing. If it lost the
+           autoplay race (or was paused before the switch) it sits at readyState
+           0 forever, the preview stays on screen and the clip never takes over -
+           the "has a preview, never switches" report. Nudge it while a stand-in
+           is on screen, at most once a second. */
+        if (
+          master && !master.error && fallback && !fallback.paused &&
+          usable(fallback) && Date.now() - lastKick > 1200
+        ) {
+          lastKick = Date.now();
+          const p = master.play();
+          if (p && p.catch) p.catch(() => {});
+        }
         if (usable(fallback) && Date.now() - opened > 2500) return fallback;
         return null;
       };
@@ -3460,6 +3474,8 @@ void main() {
           "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
           (presentedTotal ? "presented " + ((presentedTotal - presentedShown) * 1000 / el).toFixed(1) + " fps\n" : "") +
           "copy+paint " + hudInfo.up.toFixed(1) + " ms" + (DEBUG ? " (synced)" : "") + "\n" +
+          "master rs" + ((videoRef.current || {}).readyState) + (((videoRef.current || {}).error) ? " ERR" + videoRef.current.error.code : "") +
+            (((videoRef.current || {}).paused) ? " paused" : " playing") + "\n" +
           "fov " + (viewRef.current.fov * 180 / Math.PI).toFixed(0) + "\u00b0 yaw " +
             (((viewRef.current.yaw * 180 / Math.PI) % 360 + 360) % 360).toFixed(0) + "\u00b0\n" +
           "buffered " + buf;
@@ -19834,6 +19850,15 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         }
         const name = slash === -1 ? "" : decodeURIComponent(tail.slice(slash + 1));
         setPerformerFilter(null);
+        /* A tile tapped on the tag page has already built this feed, parked on
+           the clip that was tapped. Rebuilding it from the URL dropped that clip
+           (the URL carries no scene), so every tile opened the feed's first
+           video - the "same clip no matter what I tap" report. */
+        const liveTag = (liveRef.current || {}).activeFeed;
+        if (liveTag && String(liveTag.id || "").indexOf("tag-" + id) === 0 && liveTag.startSceneId) {
+          setTab("home");
+          return;
+        }
         setActiveFeed({
           id: "tag-" + id,
           name: name || "Tag",
