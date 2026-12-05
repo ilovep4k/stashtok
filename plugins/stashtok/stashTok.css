@@ -177,6 +177,10 @@
   gap: 14px;
   align-items: center;
   pointer-events: auto;
+  /* the VR view is a canvas at z-index 3 covering the whole frame; without a
+     stacking order of its own the rail painted underneath it and heart / marker
+     simply were not there on a VR clip */
+  z-index: 4;
 }
 .stk-rail button {
   background: none;

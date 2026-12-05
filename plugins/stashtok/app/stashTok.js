@@ -3235,7 +3235,7 @@ void main() {
      actually visible is lost. */
   const VR_PHONE_MAX_W = 2048;
 
-  function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource }) {
+  function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource, onPoke, hudHidden }) {
     const canvasRef = useRef(null);
     /* non-empty when the GL path could not run: shown in place of the canvas so a
        broken viewer says why instead of presenting a white rectangle */
@@ -3249,6 +3249,16 @@ void main() {
     tapRef.current = onTap;
     const srcRef = useRef(onSource);
     srcRef.current = onSource;
+    /* the canvas swallows every pointer event (it has to: the feed treats a drag
+       as "next clip"), so the stage never hears the tap that is supposed to bring
+       the chrome back. It asks the parent directly instead, and remembers whether
+       the chrome was hidden when the finger went down, so that tap restores the
+       buttons rather than also pausing the clip. */
+    const pokeRef = useRef(onPoke);
+    pokeRef.current = onPoke;
+    const hudHiddenRef = useRef(hudHidden);
+    hudHiddenRef.current = hudHidden;
+    const tappedHidden = useRef(false);
     const viewRef = useRef({ yaw: 0, pitch: 0, fov: 1.75 });
     const touchRef = useRef({ points: new Map(), moved: 0, lastDist: 0, started: 0 });
 
@@ -3664,6 +3674,8 @@ void main() {
           moved = 0;
           started = Date.now();
           lastDist = 0;
+          tappedHidden.current = !!hudHiddenRef.current;
+          if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
         }
         points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       };
@@ -3677,6 +3689,7 @@ void main() {
         point.x = event.clientX;
         point.y = event.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
+        if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
         const view = viewRef.current;
         if (points.size === 1) {
           /* One-to-one grab: the pixel under the finger stays under the finger.
@@ -3711,7 +3724,9 @@ void main() {
         points.delete(event.pointerId);
         if (points.size === 0) {
           lastDist = 0;
-          if (Date.now() - started < 260 && moved < 9 && tapRef.current) tapRef.current();
+          if (Date.now() - started < 260 && moved < 9 && tapRef.current) {
+            tapRef.current(tappedHidden.current);
+          }
         }
       };
 
@@ -7986,7 +8001,12 @@ void main() {
           sceneKey: item.key,
           previewUrl: rel(scene.paths && scene.paths.preview),
           onSource: setVrSource,
-          onTap: () => {
+          onPoke: poke,
+          hudHidden: !hud,
+          /* a tap whose only job was to bring the chrome back does not also
+             pause the clip - the second tap does */
+          onTap: (wasHidden) => {
+            if (wasHidden) return;
             const video = activeVideo();
             if (!video) return;
             if (video.paused) playGuarded(video);
