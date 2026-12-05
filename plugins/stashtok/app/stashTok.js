@@ -3434,6 +3434,9 @@ void main() {
           return m ? Math.max(256, Math.min(8192, Number(m[2]))) : 0;
         } catch (e) { return 0; }
       })();
+      /* a tiny read-only hook so a gesture can be exercised without scraping
+         the HUD; only present with ?vrdebug=1 */
+      if (DEBUG) window.__vr = () => ({ fov: viewRef.current.fov, yaw: viewRef.current.yaw, pitch: viewRef.current.pitch });
       let hud = null;
       const hudInfo = { kind: "", vw: 0, vh: 0, texW: 0, texH: 0, direct: true, up: 0, decoded: 0, since: 0 };
       const hudTick = () => {
@@ -3455,6 +3458,8 @@ void main() {
           "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
           (presentedTotal ? "presented " + ((presentedTotal - presentedShown) * 1000 / el).toFixed(1) + " fps\n" : "") +
           "copy+paint " + hudInfo.up.toFixed(1) + " ms" + (DEBUG ? " (synced)" : "") + "\n" +
+          "fov " + (viewRef.current.fov * 180 / Math.PI).toFixed(0) + "\u00b0 yaw " +
+            (((viewRef.current.yaw * 180 / Math.PI) % 360 + 360) % 360).toFixed(0) + "\u00b0\n" +
           "buffered " + buf;
         hudInfo.decoded = 0;
         presentedShown = presentedTotal;
@@ -3664,6 +3669,36 @@ void main() {
       let moved = 0;
       let started = 0;
       let lastDist = 0;
+      /* double tap, then keep the finger down: vertical drag = zoom, horizontal
+         = pan, the way a maps app works. A single drag stays a plain pan. */
+      let lastDownAt = 0;
+      let zoomHold = false;
+      /* A gesture should say what it did, the way the seek flash does on a 2D
+         clip: a small bubble at the finger that fades and scales away in a
+         second. One per gesture per kind, so a pan does not strobe. */
+      let cue = null;
+      let cueKind = "";
+      let cueAt = 0;
+      const showCue = (kind, x, y) => {
+        const now = performance.now();
+        if (kind === cueKind && now - cueAt < 700) return;
+        const host = canvas.parentNode;
+        if (!host) return;
+        cueKind = kind;
+        cueAt = now;
+        if (!cue) cue = document.createElement("div");
+        if (cue.parentNode !== host) host.appendChild(cue);
+        const box = host.getBoundingClientRect();
+        cue.className = "stk-vr-cue";
+        cue.textContent = kind;
+        cue.style.left = Math.round(x - box.left) + "px";
+        cue.style.top = Math.round(y - box.top) + "px";
+        /* re-add the class so a repeat replays the animation instead of
+           sitting finished and invisible */
+        cue.style.animation = "none";
+        void cue.offsetWidth;
+        cue.style.animation = "";
+      };
 
       const down = (event) => {
         event.stopPropagation();
@@ -3676,6 +3711,16 @@ void main() {
           lastDist = 0;
           tappedHidden.current = !!hudHiddenRef.current;
           if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
+          /* the second tap of a double tap opens the zoom hold; anything slower
+             is just a new gesture */
+          /* armed by the *second* press of a quick pair, not by the release of
+             the first: a heavy frame can delay the pointerup by hundreds of ms,
+             and then a perfectly good double tap would be judged too slow. The
+             stamp comes from the event, not the clock, for the same reason. */
+          const at = event.timeStamp || Date.now();
+          zoomHold = lastDownAt > 0 && at - lastDownAt < 340;
+          lastDownAt = at;
+          if (zoomHold) showCue("Double tap \u00b7 zoom", event.clientX, event.clientY);
         }
         points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       };
@@ -3691,7 +3736,17 @@ void main() {
         moved += Math.abs(dx) + Math.abs(dy);
         if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
         const view = viewRef.current;
-        if (points.size === 1) {
+        if (points.size === 1 && zoomHold) {
+          /* vertical is zoom only (up = in, down = out), horizontal is pan.
+             Exponential so each pixel of travel changes the view by the same
+             proportion, which is what makes it feel linear to the hand. */
+          view.fov = Math.max(VR_FOV_MIN, Math.min(VR_FOV_MAX, view.fov * Math.exp(dy * 0.0035)));
+          if (Math.abs(dy) > 2) showCue("Zoom", event.clientX, event.clientY);
+          const cwz = canvas.clientWidth || 1;
+          const chz = canvas.clientHeight || 1;
+          const tz = Math.tan(view.fov * 0.5);
+          view.yaw += Math.atan((2 * dx * tz * (cwz / chz)) / cwz);
+        } else if (points.size === 1) {
           /* One-to-one grab: the pixel under the finger stays under the finger.
              Screen x maps to tan(fov/2)*aspect and screen y to tan(fov/2), so a
              drag of dx pixels is that fraction of a radian - and because both
@@ -3705,6 +3760,7 @@ void main() {
           const ch = canvas.clientHeight || 1;
           const t = Math.tan(view.fov * 0.5);
           const aspect = cw / ch;
+          if (Math.abs(dx) + Math.abs(dy) > 6) showCue("Pan", event.clientX, event.clientY);
           view.yaw += Math.atan((2 * dx * t * aspect) / cw);
           const pitch = view.pitch - Math.atan((2 * dy * t) / ch);
           view.pitch = Math.max(-1.15, Math.min(1.15, pitch));
@@ -3724,9 +3780,11 @@ void main() {
         points.delete(event.pointerId);
         if (points.size === 0) {
           lastDist = 0;
-          if (Date.now() - started < 260 && moved < 9 && tapRef.current) {
-            tapRef.current(tappedHidden.current);
-          }
+          const tapped = Date.now() - started < 260 && moved < 9;
+          if (tapped && tapRef.current) tapRef.current(tappedHidden.current);
+          /* a hold gesture ends the pair: the next press starts a fresh one */
+          if (zoomHold) lastDownAt = 0;
+          zoomHold = false;
         }
       };
 
@@ -3742,7 +3800,9 @@ void main() {
       canvas.addEventListener("pointermove", move);
       canvas.addEventListener("pointerup", up);
       canvas.addEventListener("pointercancel", up);
-      canvas.addEventListener("dblclick", reset);
+      /* no dblclick reset: a double tap now opens the zoom hold, and Safari
+         fired dblclick on it, which reset the view mid-gesture */
+      if (!("ontouchstart" in window)) canvas.addEventListener("dblclick", reset);
       canvas.addEventListener("click", swallow);
 
       return () => {
@@ -3759,6 +3819,7 @@ void main() {
           if (fallback.parentNode) fallback.parentNode.removeChild(fallback);
         }
         if (hud && hud.parentNode) hud.parentNode.removeChild(hud);
+        if (cue && cue.parentNode) cue.parentNode.removeChild(cue);
         cancelAnimationFrame(raf);
         const lose = gl.getExtension("WEBGL_lose_context");
         if (lose) lose.loseContext();
@@ -3777,7 +3838,7 @@ void main() {
     return h(React.Fragment, null,
       h("canvas", { className: "stk-vr-canvas", ref: canvasRef }),
       h("div", { className: "stk-vr-nav", "aria-hidden": "true" }),
-      hint ? h("div", { className: "stk-vr-hint" }, "swipe up here for the next clip · drag the picture to look around") : null
+      hint ? h("div", { className: "stk-vr-hint" }, "drag to look · double tap and hold, then drag up or down to zoom") : null
     );
   }
 

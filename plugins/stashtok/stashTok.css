@@ -3016,9 +3016,12 @@ body.stk-clip-mode .stk-gear-fab { display: none; }
   position: absolute;
   left: 0;
   right: 0;
-  /* clears the 44px timeline grab band and stays under .stk-info (z 31) */
+  /* clears the 44px timeline grab band and stays under .stk-info (z 31).
+     96 px tall put this straight under a resting thumb on a phone, so a swipe
+     meant as a pan advanced the feed instead; 64 px keeps it reachable for a
+     deliberate flick and out of the way of the hand. */
   bottom: 44px;
-  height: 96px;
+  height: 64px;
   z-index: 29;
   touch-action: none;
 }
@@ -3046,6 +3049,33 @@ body.stk-clip-mode .stk-gear-fab { display: none; }
   10% { opacity: 1; }
   75% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* gesture feedback: a bubble at the finger, in and out inside a second, so a
+   pan, a zoom or a recognised double tap is confirmed and never mistaken for an
+   accidental swipe */
+.stk-vr-cue {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  animation: stk-vr-cue-pop 1000ms cubic-bezier(.22, .61, .36, 1) forwards;
+}
+
+@keyframes stk-vr-cue-pop {
+  0% { opacity: 0; transform: translate(-50%, -150%) scale(0.72); }
+  16% { opacity: 1; transform: translate(-50%, -160%) scale(1.04); }
+  62% { opacity: 1; transform: translate(-50%, -160%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -168%) scale(1.16); }
 }
 
 /* ---- timeline scrubber sprite (desktop hover) ---- */
