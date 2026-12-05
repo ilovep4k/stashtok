@@ -3679,9 +3679,22 @@ void main() {
         moved += Math.abs(dx) + Math.abs(dy);
         const view = viewRef.current;
         if (points.size === 1) {
-          /* dragging right must pull the world right; the sign was flipped */
-          view.yaw += dx * 0.0052;
-          view.pitch = Math.max(-1.15, Math.min(1.15, view.pitch - dy * 0.0042));
+          /* One-to-one grab: the pixel under the finger stays under the finger.
+             Screen x maps to tan(fov/2)*aspect and screen y to tan(fov/2), so a
+             drag of dx pixels is that fraction of a radian - and because both
+             terms are built from the live fov, zooming in slows the pan by
+             exactly the factor the view narrowed. The old version used fixed
+             radians-per-pixel, which is why a full-width drag turned the camera
+             ~116 degrees instead of the ~58 the screen actually spans, and why
+             it felt faster still once zoomed in. Dragging right pulls the world
+             right (the sign was flipped once already). */
+          const cw = canvas.clientWidth || 1;
+          const ch = canvas.clientHeight || 1;
+          const t = Math.tan(view.fov * 0.5);
+          const aspect = cw / ch;
+          view.yaw += Math.atan((2 * dx * t * aspect) / cw);
+          const pitch = view.pitch - Math.atan((2 * dy * t) / ch);
+          view.pitch = Math.max(-1.15, Math.min(1.15, pitch));
         } else if (points.size >= 2) {
           const entries = Array.from(points.values());
           const dist = Math.hypot(entries[0].x - entries[1].x, entries[0].y - entries[1].y) || 1;
