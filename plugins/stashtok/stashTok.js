@@ -3235,7 +3235,7 @@ void main() {
      actually visible is lost. */
   const VR_PHONE_MAX_W = 2048;
 
-  function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource, onPoke, hudHidden }) {
+  function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource, onPoke, hudHidden, onStep }) {
     const canvasRef = useRef(null);
     /* non-empty when the GL path could not run: shown in place of the canvas so a
        broken viewer says why instead of presenting a white rectangle */
@@ -3259,6 +3259,8 @@ void main() {
     const hudHiddenRef = useRef(hudHidden);
     hudHiddenRef.current = hudHidden;
     const tappedHidden = useRef(false);
+    const stepRef = useRef(onStep);
+    stepRef.current = onStep;
     const viewRef = useRef({ yaw: 0, pitch: 0, fov: 1.75 });
     const touchRef = useRef({ points: new Map(), moved: 0, lastDist: 0, started: 0 });
 
@@ -3673,6 +3675,28 @@ void main() {
          = pan, the way a maps app works. A single drag stays a plain pan. */
       let lastDownAt = 0;
       let zoomHold = false;
+      /* A swipe has to live on the canvas now that the band is gone, and "swipe
+         up" must not fight "pan". The view's own state decides: once you have
+         moved or zoomed the view you are looking around, so a swipe pans and the
+         feed only advances on a *second* flick in the thumb area. Back at the
+         default view you are browsing, so a flick advances immediately. */
+      let startY = 0;
+      let totalDy = 0;
+      let totalDx = 0;
+      let startedAt = 0;
+      let lastFlickAt = 0;
+      /* Engagement is read when the finger goes down, not when it lifts: the
+         drag has already panned by then, and the pan it just performed must not
+         count as proof that the user was already looking around. */
+      let engagedAtDown = false;
+      let lastTapUpAt = 0;
+      /* a quick first tap toggles playback; a second quick tap means "reset the
+         view", and that toggle is undone so reset does not also pause */
+      let firstTapToggled = false;
+      /* the cue rules the user asked for: pan once per clip, zoom once per
+         gesture, and one bubble when the view is reset */
+      let panCued = false;
+      let zoomCued = false;
       /* A gesture should say what it did, the way the seek flash does on a 2D
          clip: a small bubble at the finger that fades and scales away in a
          second. One per gesture per kind, so a pan does not strobe. */
@@ -3709,6 +3733,10 @@ void main() {
           moved = 0;
           started = Date.now();
           lastDist = 0;
+          startY = event.clientY;
+          totalDy = 0;
+          totalDx = 0;
+          startedAt = event.timeStamp || Date.now();
           tappedHidden.current = !!hudHiddenRef.current;
           if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
           /* the second tap of a double tap opens the zoom hold; anything slower
@@ -3720,7 +3748,9 @@ void main() {
           const at = event.timeStamp || Date.now();
           zoomHold = lastDownAt > 0 && at - lastDownAt < 340;
           lastDownAt = at;
-          if (zoomHold) showCue("Double tap \u00b7 zoom", event.clientX, event.clientY);
+          const v0 = viewRef.current;
+          engagedAtDown = v0.fov < 1.70 || Math.abs(v0.yaw) > 0.06 || Math.abs(v0.pitch) > 0.06;
+          zoomCued = false;
         }
         points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       };
@@ -3734,6 +3764,8 @@ void main() {
         point.x = event.clientX;
         point.y = event.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
+        totalDy += dy;
+        totalDx += dx;
         if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
         const view = viewRef.current;
         if (points.size === 1 && zoomHold) {
@@ -3741,7 +3773,10 @@ void main() {
              Exponential so each pixel of travel changes the view by the same
              proportion, which is what makes it feel linear to the hand. */
           view.fov = Math.max(VR_FOV_MIN, Math.min(VR_FOV_MAX, view.fov * Math.exp(dy * 0.0035)));
-          if (Math.abs(dy) > 2) showCue("Zoom", event.clientX, event.clientY);
+          if (!zoomCued && Math.abs(dy) > 2) {
+            zoomCued = true;
+            showCue("Zoom", event.clientX, event.clientY);
+          }
           const cwz = canvas.clientWidth || 1;
           const chz = canvas.clientHeight || 1;
           const tz = Math.tan(view.fov * 0.5);
@@ -3760,7 +3795,10 @@ void main() {
           const ch = canvas.clientHeight || 1;
           const t = Math.tan(view.fov * 0.5);
           const aspect = cw / ch;
-          if (Math.abs(dx) + Math.abs(dy) > 6) showCue("Pan", event.clientX, event.clientY);
+          if (!panCued && Math.abs(dx) + Math.abs(dy) > 6) {
+            panCued = true;
+            showCue("Pan", event.clientX, event.clientY);
+          }
           view.yaw += Math.atan((2 * dx * t * aspect) / cw);
           const pitch = view.pitch - Math.atan((2 * dy * t) / ch);
           view.pitch = Math.max(-1.15, Math.min(1.15, pitch));
@@ -3781,10 +3819,50 @@ void main() {
         if (points.size === 0) {
           lastDist = 0;
           const tapped = Date.now() - started < 260 && moved < 9;
-          if (tapped && tapRef.current) tapRef.current(tappedHidden.current);
+          const nowUp = event.timeStamp || Date.now();
+          if (tapped) {
+            /* second quick tap with no hold between them: back to the default
+               view. The hold gesture is the one that zooms; this is the one that
+               puts things back. */
+            if (lastTapUpAt > 0 && nowUp - lastTapUpAt < 340) {
+              lastTapUpAt = 0;
+              viewRef.current.yaw = 0;
+              viewRef.current.pitch = 0;
+              viewRef.current.fov = 1.75;
+              panCued = false;
+              showCue("View reset", event.clientX, event.clientY);
+              if (firstTapToggled && tapRef.current) tapRef.current(false);
+              firstTapToggled = false;
+            } else {
+              lastTapUpAt = nowUp;
+              firstTapToggled = !tappedHidden.current;
+              if (tapRef.current) tapRef.current(tappedHidden.current);
+            }
+          } else {
+            lastTapUpAt = 0;
+            firstTapToggled = false;
+          }
           /* a hold gesture ends the pair: the next press starts a fresh one */
           if (zoomHold) lastDownAt = 0;
           zoomHold = false;
+          if (!tapped && !zoomHold) {
+            const nowAt = event.timeStamp || Date.now();
+            const view = viewRef.current;
+            const engaged = engagedAtDown;
+            const flick = nowAt - startedAt < 450 &&
+              Math.abs(totalDy) > 70 && Math.abs(totalDy) > Math.abs(totalDx) * 1.6;
+            if (flick && stepRef.current) {
+              const thumb = startY > (canvas.clientHeight || 800) * 0.58;
+              const twice = thumb && nowAt - lastFlickAt < 700;
+              if (!engaged || twice) {
+                lastFlickAt = 0;
+                if (DEBUG) window.__vrSteps = (window.__vrSteps || 0) + 1;
+                stepRef.current(totalDy < 0 ? 1 : -1);
+              } else {
+                lastFlickAt = nowAt;
+              }
+            }
+          }
         }
       };
 
@@ -3837,8 +3915,7 @@ void main() {
        once per session and then never comes back. */
     return h(React.Fragment, null,
       h("canvas", { className: "stk-vr-canvas", ref: canvasRef }),
-      h("div", { className: "stk-vr-nav", "aria-hidden": "true" }),
-      hint ? h("div", { className: "stk-vr-hint" }, "drag to look · double tap and hold, then drag up or down to zoom") : null
+      hint ? h("div", { className: "stk-vr-hint" }, "drag to look · swipe up to skip · double tap and hold to zoom") : null
     );
   }
 
@@ -7034,6 +7111,15 @@ void main() {
         startTime: activeVideo() ? activeVideo().currentTime : 0,
         seekTo: null,
       };
+      /* the second press of a quick pair: hold and drag up or down to zoom,
+         exactly as the VR view does. A quick second tap is still the crop
+         cycle, and every other gesture is untouched. */
+      if (lastTapAt.current && performance.now() - lastTapAt.current <= DOUBLE_TAP_MS) {
+        gesture.current.zoomHold = true;
+        gesture.current.s0 = tf.current.s;
+        gesture.current.tx0 = tf.current.x;
+        gesture.current.ty0 = tf.current.y;
+      }
       window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(() => {
         const cur = gesture.current;
@@ -7094,6 +7180,43 @@ void main() {
       }
 
       if (g.mode === "hold") return;
+
+      /* hold-zoom: vertical is zoom (up = in), horizontal pans, the same
+         mapping and the same feel as the VR gesture */
+      if (g.zoomHold && (g.mode === "press" || g.mode === "zoom")) {
+        const holdDy = event.clientY - g.y0;
+        if (g.mode === "press") {
+          if (Math.abs(holdDy) < 8) return;
+          g.mode = "zoom";
+          g.moved = true;
+          window.clearTimeout(holdTimer.current);
+          window.clearTimeout(pressTimer.current);
+          setPress(null);
+          lastTapAt.current = 0;
+          buzz(4);
+          /* same bubble as the VR view uses, so the two modes teach one gesture */
+          const cueHost = stageRef.current;
+          if (cueHost) {
+            const cueBox = cueHost.getBoundingClientRect();
+            const cueEl = document.createElement("div");
+            cueEl.className = "stk-vr-cue";
+            cueEl.textContent = "Zoom";
+            cueEl.style.left = (event.clientX - cueBox.left) + "px";
+            cueEl.style.top = (event.clientY - cueBox.top) + "px";
+            cueHost.appendChild(cueEl);
+            window.setTimeout(() => { if (cueEl.parentNode) cueEl.parentNode.removeChild(cueEl); }, 1150);
+          }
+        }
+        const next = clamp(g.s0 * Math.exp(-holdDy * 0.0035), 1, MAX_ZOOM);
+        const ratio = next / g.s0;
+        tf.current.s = next;
+        tf.current.x = g.tx0 * ratio + (event.clientX - g.x0);
+        tf.current.y = g.ty0 * ratio;
+        cropZoomRef.current = false;
+        clampPan();
+        applyTransform();
+        return;
+      }
 
       const dx = event.clientX - g.x0;
       const dy = event.clientY - g.y0;
@@ -7211,6 +7334,8 @@ void main() {
       }
       if (!g) return;
       gesture.current = null;
+      /* a hold-zoom drag is not a tap, a swipe or a scrub */
+      if (g.mode === "zoom") return;
 
       if (g.mode === "press" && !g.moved) {
         const video = activeVideo();
@@ -8064,6 +8189,7 @@ void main() {
           onSource: setVrSource,
           onPoke: poke,
           hudHidden: !hud,
+          onStep: (direction) => { if (direction > 0) goNext(); else goPrev(); },
           /* a tap whose only job was to bring the chrome back does not also
              pause the clip - the second tap does */
           onTap: (wasHidden) => {
