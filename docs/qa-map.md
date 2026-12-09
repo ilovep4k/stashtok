@@ -185,30 +185,33 @@ the wrong page is almost always a **folder-mode** decision, not a click bug.
 
 ## 8. Known open findings
 
-### 8.1 Long-press View → Fit/Fill never opens on the performer page (High)
+### 8.1 Long-press View → Fit/Fill never opens on the performer page (FIXED, 0.2.66)
 
 `PerformerProfile`, `stk-tabtools` third button. Code path: `onPointerDown` starts a
 450 ms timer → `setViewMenu(true)`; `onClick` is guarded by `viewHold.current.fired`.
 
-**Likely cause (needs one reproduction to confirm):** the menu's scrim is
-`position: fixed; inset: 0; z-index: 9700` and mounts *while the finger is still
-down*. The release click then hit-tests onto the scrim, whose `onClick` calls
-`setViewMenu(false)` — so the menu opens and closes in the same gesture. The vmenu
-itself is pinned at `top: 104px; right: 12px`, not at the button, so whether the
-finger happens to land on the menu or the scrim decides the outcome: flaky on
-desktop, usually closed on a phone because the performer header pushes the tools row
-well below 104 px.
+**Root cause, proven.** The scrim is `position: fixed; inset: 0; z-index: 9700` and
+mounts *while the finger is still down*. On a touch sequence the release click is
+hit-tested at the lift point, lands on that scrim, and its `onClick` calls
+`setViewMenu(false)` — the menu opens and closes inside one gesture. Worse, the menu
+itself was pinned at `top: 104px; right: 12px` while the button sits at y≈261 on a
+390×844 phone, so the finger is *always* over the scrim, never over the menu.
 
-**Fix shape:** stamp the open time and ignore scrim clicks for ~400 ms, and/or anchor
-the vmenu to `getBoundingClientRect()` of the button. Do not "fix" it by moving to
-`onClick` — the hold *is* the affordance.
+Repro (headless, real touch via CDP `Input.dispatchTouchEvent`, no mouse — a mouse
+click uses the mousedown/mouseup common ancestor and silently passes):
 
-**Verify:** what to check, in order —
-1. Does the menu appear at all on mouse-down-and-hold (watch for a flash)?
-2. Does `localStorage["stashTok.fitMode"]` change when Fill/Fit is tapped?
-3. Does `.stk-fit` land on the profile page root and does the tile background go
-   `contain` / `#0d0d0d`?
-4. On the phone: hold, release, then tap — menu should still be there.
+```
+old build  openOnTouchStart: true   survivesTouchEnd: false   <- bug
+new build  openOnTouchStart: true   survivesTouchEnd: true    <- fixed
+```
+
+**Fix shipped:** the menu is positioned from `viewBtn.getBoundingClientRect()`; the
+open timestamp is stamped and the scrim ignores clicks within 400 ms of it; the
+button suppresses `contextmenu` and gets `-webkit-touch-callout: none` so a 450 ms
+hold is not an iOS selection callout. A plain tap still cycles grid ↔ cards.
+
+**Lesson for the whole QA pass:** any popup opened by a hold must survive the
+pointerup that opened it. Test those with touch events, not with `mouse.down()`.
 
 ### 8.2 (template) …
 

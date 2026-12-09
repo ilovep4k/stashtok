@@ -11426,7 +11426,11 @@ void main() {
       }
     });
     const [viewMenu, setViewMenu] = useState(false);
-    const viewHold = useRef({ timer: null, fired: false });
+    const viewHold = useRef({ timer: null, fired: false, at: 0 });
+    /* the menu hangs off the button that opened it, not off a fixed 104px that
+       lands somewhere else as soon as a page header pushes the tab row down */
+    const viewBtn = useRef(null);
+    const [viewMenuPos, setViewMenuPos] = useState(null);
     function chooseFit(next) {
       setFitMode(next);
       setViewMenu(false);
@@ -12799,13 +12803,27 @@ void main() {
               {
                 type: "button",
                 className: "stk-tabtool",
+                ref: viewBtn,
                 title: "View · long-press for fit or fill",
                 "aria-label": "Change view",
+                onContextMenu: (event) => event.preventDefault(),
                 onPointerDown: () => {
                   viewHold.current.fired = false;
                   window.clearTimeout(viewHold.current.timer);
                   viewHold.current.timer = window.setTimeout(() => {
                     viewHold.current.fired = true;
+                    const box = viewBtn.current && viewBtn.current.getBoundingClientRect();
+                    if (box) {
+                      setViewMenuPos({
+                        top: Math.round(box.bottom + 6),
+                        right: Math.max(8, Math.round(window.innerWidth - box.right)),
+                      });
+                    } else {
+                      setViewMenuPos(null);
+                    }
+                    /* the release that ends this hold is a click on the scrim we
+                       just mounted: stamp the open so the scrim can ignore it */
+                    viewHold.current.at = Date.now();
                     setViewMenu(true);
                   }, 450);
                 },
@@ -12826,10 +12844,22 @@ void main() {
               h(
                 React.Fragment,
                 null,
-                h("div", { className: "stk-vmenu-scrim", onClick: () => setViewMenu(false) }),
+                h("div", {
+                  className: "stk-vmenu-scrim",
+                  onClick: () => {
+                    /* the pointerup that ended the hold lands here; a click that
+                       close to the open is that release, not a dismissal */
+                    if (Date.now() - viewHold.current.at < 400) return;
+                    setViewMenu(false);
+                  },
+                }),
                 h(
                   "div",
-                  { className: "stk-vmenu", role: "menu" },
+                  {
+                    className: "stk-vmenu",
+                    role: "menu",
+                    style: viewMenuPos ? { top: viewMenuPos.top + "px", right: viewMenuPos.right + "px" } : undefined,
+                  },
                   h("h4", null, "Grid"),
                   h("button", { type: "button", className: "stk-vmenu-row" + (fitMode === "fill" ? " stk-on" : ""), onClick: () => chooseFit("fill") },
                     "Fill"),
