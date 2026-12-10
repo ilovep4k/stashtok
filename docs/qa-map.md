@@ -232,7 +232,20 @@ Fix: hide `.stk-tab-label` below 430px and let the row shrink. Assert
 plugin id — so the latency it reported was the latency of a 404. It now derives the
 URL from the stylesheet the document actually loaded.
 
-### 8.5 (template) …
+### 8.5 Search results are shelves, in a fixed order (0.2.87)
+
+The search page and the sidebar panel share `SearchResults`, which now renders
+**Performers → Scenes → Studios → Movies** as horizontal rails, then Folders and
+Markers as lists. Studios come from `findStudios(filter:{q})`, movies from
+`findGroups(filter:{q})` (a Stash group is a movie). Tapping a studio or movie opens
+`#/studio/<name>` / `#/movie/<name>`, which set `folderView = { name, folder: name,
+entity }` and render the existing `StudioProfile` / `MovieProfile`.
+
+Card geometry: 104px (88px in the compact panel), scenes 168×94, posters 2:3. A
+deliberately half-visible card at the right edge is the affordance that says
+"scroll" — check `rail.scrollWidth > rail.clientWidth`, not a screenshot.
+
+### 8.5b (template) …
 
 ---
 
