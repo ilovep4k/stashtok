@@ -68,6 +68,110 @@
 .stk-video.stk-zoomed { transition: none; }
 .stk-video.stk-active { will-change: transform; }
 
+/* ---------- stats for nerds (?stats=1) ---------- */
+.stk-nerds {
+  position: absolute;
+  left: 8px;
+  bottom: calc(74px + env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  pointer-events: none;
+  font: 10.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #c9ffd0;
+}
+.stk-nerds-box {
+  margin: 0;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  white-space: pre;
+  overflow: hidden;
+  transition: border-color 160ms linear;
+}
+.stk-nerds-box.stk-nerds-copied { border-color: #6ee7a8; }
+.stk-nerds-report {
+  pointer-events: auto;
+  width: min(86vw, 460px);
+  height: 140px;
+  margin-top: 4px;
+  padding: 6px;
+  font: 10px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #c9ffd0;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(110, 231, 168, 0.5);
+  border-radius: 6px;
+  resize: none;
+}
+.stk-nerds-acts { display: flex; gap: 6px; pointer-events: auto; }
+.stk-nerds-btn,
+.stk-nerds-show {
+  pointer-events: auto;
+  font: inherit;
+  color: inherit;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.6);
+}
+.stk-nerds-show { position: absolute; left: 8px; bottom: calc(74px + env(safe-area-inset-bottom)); z-index: 40; }
+.stk-nerds-btn:active,
+.stk-nerds-show:active { transform: scale(0.97); }
+
+/* A/B switches for the playback path, from the URL so the device that stutters
+   can be tested without another deploy. `nohint` drops the layer promotion the
+   playing video gets at rest (a promoted <video> leaves the compositor's
+   zero-copy overlay path); `nobackdrop` removes every blur that sits over a
+   live frame. */
+.stk-no-hint .stk-video.stk-active { will-change: auto !important; }
+.stk-no-hint.stk-desktop .stk-video.stk-active { transform: none !important; }
+.stk-no-blur .stk-stage *,
+.stk-no-blur .stk-stage *::before {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* ?nozoom=1 — the framing apparatus off for the whole page. The JS stops
+   writing a transform to the <video>; this is the belt to that braces (an
+   inline transform would otherwise win) and also drops the promotion that goes
+   with it. */
+.stk-no-zoom .stk-video,
+.stk-no-zoom .stk-video.stk-active {
+  transform: none !important;
+  will-change: auto !important;
+  transition: none !important;
+}
+/* ?plain=1 — the stage reduced to the clip. Everything that paints over or
+   under the picture goes, so what is left is as close to a bare <video> as
+   this page can be, and a probe run with and without it separates the
+   compositor's own cost from the app's. */
+.stk-plain .stk-stage > *:not(.stk-dragwrap):not(.stk-nerds) { display: none !important; }
+.stk-plain .stk-dragwrap > *:not(.stk-video) { display: none !important; }
+.stk-plain .stk-video:not(.stk-active) { display: none !important; }
+.stk-plain .stk-backdrop,
+.stk-plain .stk-scan,
+.stk-plain .stk-top,
+.stk-plain .stk-rail,
+.stk-plain .stk-bottom,
+.stk-plain .stk-nav,
+.stk-plain .stk-timeline,
+.stk-plain .stk-caption,
+.stk-plain .stk-handoff-still,
+.stk-plain .stk-cover { display: none !important; }
+/* the halves of ?plain=1, so the cost can be pinned to one group */
+.stk-no-scrim .stk-backdrop,
+.stk-no-scrim .stk-scan { display: none !important; }
+.stk-no-chrome .stk-top,
+.stk-no-chrome .stk-rail,
+.stk-no-chrome .stk-bottom,
+.stk-no-chrome .stk-nav,
+.stk-no-chrome .stk-timeline,
+.stk-no-chrome .stk-caption,
+.stk-no-chrome .stk-feed-pill,
+.stk-no-chrome .stk-quick-menu { display: none !important; }
+
 .stk-dragwrap {
   position: absolute;
   inset: 0;
@@ -177,6 +281,10 @@
   gap: 14px;
   align-items: center;
   pointer-events: auto;
+  /* the VR view is a canvas at z-index 3 covering the whole frame; without a
+     stacking order of its own the rail painted underneath it and heart / marker
+     simply were not there on a VR clip */
+  z-index: 4;
 }
 .stk-rail button {
   background: none;
@@ -657,14 +765,19 @@
    row and the timeline stay as a ghost at half strength; everything else folds
    away. Touching the timeline pokes the HUD back to full, so the tap that
    restores the controls is also the tap that scrubs. */
+/* the name and the track stay at full strength when the chrome folds away: they
+   are the two things still on screen, and half-strength read as "disabled" */
 .stk-hud-hidden .stk-handle-row,
 .stk-hud-hidden .stk-timeline {
-  opacity: .5;
+  opacity: 1;
 }
 .stk-hud-hidden .stk-handle-row {
   transition: opacity 200ms ease;
 }
 .stk-hud-hidden .stk-caption { display: none; }
+/* with the chrome gone the caption band is a gradient painted over a playing
+   clip for nothing: it goes with the chrome */
+.stk-hud-hidden .stk-stage::before { opacity: 0; }
 /* the caption is gone, so the band is no longer a gesture area: the handle row
    drops onto the bar, and letting the container keep pointer events would eat
    the bar's own drag. Its children stay tappable. */
@@ -865,15 +978,27 @@
   background-size: cover;
   background-position: center;
 }
-.stk-tile-dur {
+/* the corner of a grid tile: runtime and size, right-aligned, wrapping rather
+   than squeezing (a shrunken pill lost the "p" off 1080p) */
+.stk-tile-marks {
   position: absolute;
   right: 4px;
   bottom: 4px;
+  left: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.stk-tile-dur {
+  flex: 0 0 auto;
   background: rgba(0,0,0,.72);
   color: #fff;
   font-size: 10px;
   padding: 1px 5px;
   border-radius: 5px;
+  white-space: nowrap;
 }
 
 /* ---------- feed overlay: feed name, performer, hashtags ---------- */
@@ -1612,9 +1737,15 @@
   background: #000;
   -webkit-user-drag: none;
 }
+/* The hand-off still is a full-stage image directly above the video, and
+   opacity: 0 keeps it in the paint tree. Firefox then has to composite two
+   full-stage layers per frame instead of handing the video to the compositor,
+   which is measurable as a stutter with no dropped frames and no long tasks.
+   Fade it out, then take it out of the tree entirely. */
 .stk-video.stk-frame-ready + .stk-handoff-still {
   opacity: 0;
-  transition: opacity 120ms linear;
+  visibility: hidden;
+  transition: opacity 120ms linear, visibility 0s linear 120ms;
 }
 @media (prefers-reduced-motion: reduce) {
   .stk-video.stk-frame-ready + .stk-handoff-still { transition: none; }
@@ -1711,17 +1842,35 @@
 
 /* ---------- TikTok-style chrome: caption, rail, vignette ---------- */
 
-/* depth under the top bar and over the bottom third, like their inset shadow */
+/* depth under the top bar and over the bottom third, like their inset shadow.
+   Off by default: the caption already carries a text-shadow for legibility, and
+   a translucent band across a playing clip forces the compositor to blend the
+   whole stage for it. ?scrim=1 brings it back. */
 .stk-stage::before {
   content: "";
   position: absolute;
-  inset: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 34%;
   pointer-events: none;
   z-index: 3;
+  opacity: 0;
+  background: linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 30%, transparent 100%);
+}
+/* ?scrim=1 puts the old full-stage depth back, for comparing */
+.stk-scrim .stk-stage::before {
+  top: 0;
+  height: auto;
+  opacity: 1;
   background:
     linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.18) 12%, transparent 26%),
     linear-gradient(0deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.35) 14%, transparent 34%);
 }
+/* a second full-stage gradient, directly over the clip: redundant with the band
+   above and the single most expensive thing on the page */
+.stk-scan { display: none; }
+.stk-scrim .stk-scan { display: block; }
 
 .stk-info {
   left: 14px;
@@ -1890,10 +2039,38 @@
   cursor: pointer;
   transition: color 140ms ease, border-color 140ms ease;
 }
-.stk-tab-label { display: none; font-size: 13.5px; font-weight: 600; }
+/* the words are back on a phone: two categories left, so there is room, and
+   "Videos"/"Images" reads faster than two unlabelled glyphs */
+.stk-tab-label { display: inline; font-size: 13.5px; font-weight: 600; }
+/* the caret that belongs to the active category: a small square button beside
+   the label, turning over when its list is open */
+.stk-tabbar .stk-caret {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 0 0 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: color 120ms ease, transform 120ms ease, background 120ms ease;
+}
+.stk-tabbar .stk-caret:hover,
+.stk-tabbar .stk-caret-on {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.stk-tabbar .stk-caret-on { transform: rotate(180deg); }
 .stk-tabbar .stk-cat > button:first-child { flex: 0 1 auto; }
 /* the caret belongs to the icon, not to the far edge of the tab */
 .stk-tabbar .stk-caret { flex: 0 0 auto; }
+/* one pill, one row: the chevron never wraps under the label */
+.stk-tabbar .stk-cat { flex-wrap: nowrap; }
 /* pure white, no transparency: it is an instruction, not a hint */
 .stk-sort-note {
   flex: 1 0 100%;
@@ -1948,6 +2125,8 @@
   top: 0;
   z-index: 6;
   background: #080808;
+  /* breathing room from the performer block above: they were touching */
+  margin-top: 16px;
 }
 .stk-pop-backdrop {
   position: fixed;
@@ -3012,9 +3191,12 @@ body.stk-clip-mode .stk-gear-fab { display: none; }
   position: absolute;
   left: 0;
   right: 0;
-  /* clears the 44px timeline grab band and stays under .stk-info (z 31) */
+  /* clears the 44px timeline grab band and stays under .stk-info (z 31).
+     96 px tall put this straight under a resting thumb on a phone, so a swipe
+     meant as a pan advanced the feed instead; 64 px keeps it reachable for a
+     deliberate flick and out of the way of the hand. */
   bottom: 44px;
-  height: 96px;
+  height: 64px;
   z-index: 29;
   touch-action: none;
 }
@@ -3042,6 +3224,33 @@ body.stk-clip-mode .stk-gear-fab { display: none; }
   10% { opacity: 1; }
   75% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* gesture feedback: a bubble at the finger, in and out inside a second, so a
+   pan, a zoom or a recognised double tap is confirmed and never mistaken for an
+   accidental swipe */
+.stk-vr-cue {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  animation: stk-vr-cue-pop 1000ms cubic-bezier(.22, .61, .36, 1) forwards;
+}
+
+@keyframes stk-vr-cue-pop {
+  0% { opacity: 0; transform: translate(-50%, -150%) scale(0.72); }
+  16% { opacity: 1; transform: translate(-50%, -160%) scale(1.04); }
+  62% { opacity: 1; transform: translate(-50%, -160%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -168%) scale(1.16); }
 }
 
 /* ---- timeline scrubber sprite (desktop hover) ---- */
@@ -3287,16 +3496,46 @@ img.stk-scrub-cell {
 .stk-fb-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
   width: 100%;
-  padding: 11px 2px;
+  padding: 0 2px;
   border: 0;
   border-bottom: 1px solid #1e1e1e;
   background: transparent;
   color: #f0f0f0;
   text-align: left;
+}
+/* the row itself is now two targets: the name opens the folder's own page,
+   the chevron walks the tree. They cannot nest buttons, so the row is a div. */
+.stk-fb-hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 11px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 }
+.stk-fb-hit:active { background: rgba(255, 255, 255, 0.04); }
+.stk-fb-chev-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.stk-fb-chev-btn:active { background: rgba(255, 255, 255, 0.06); border-radius: 10px; }
 .stk-fb-row:active { background: rgba(255, 255, 255, 0.04); }
 .stk-fb-row.stk-sel { background: rgba(74, 157, 255, 0.12); }
 .stk-fb-ico { flex: 0 0 28px; }
@@ -3310,6 +3549,28 @@ img.stk-scrub-cell {
 }
 .stk-fb-sub { font-size: 12px; color: #8b8b8b; }
 .stk-fb-chev { flex: 0 0 auto; opacity: 0.4; }
+/* what a folder holds: performers, sites, movies — or nothing but folders */
+.stk-fb-modes {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  margin: 0 0 8px;
+}
+.stk-fb-mode-label { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: #7d7d7d; }
+.stk-fb-mode {
+  padding: 5px 10px; border-radius: 999px; border: 1px solid #2f2f2f;
+  background: #141414; color: #d8d8d8; font-size: 12px; cursor: pointer;
+}
+.stk-fb-mode.stk-on { background: #2a1f22; border-color: #7a3b45; color: #ffd9de; }
+span.stk-fb-mode { cursor: default; }
+
+/* folder page actions: play the folder, or attribute its scenes */
+.stk-fb-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+.stk-fb-actions .stk-fb-open { margin: 0; }
+.stk-fb-note { margin: -4px 0 12px; }
+.stk-attr-toggle {
+  display: flex; align-items: center; gap: 10px;
+  margin: 14px 0 0; font-size: 13px; color: #cfcfcf; cursor: pointer;
+}
+.stk-attr-toggle input { width: 18px; height: 18px; accent-color: #4a9dff; }
 .stk-fb-open {
   display: inline-flex;
   align-items: center;
@@ -4192,7 +4453,7 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
   -webkit-backdrop-filter: blur(10px);
   z-index: 2;
 }
-.stk-img-close svg { transform: rotate(90deg); }
+/* the glyph itself points down now; the sheet no longer rotates a right chevron */
 .stk-img-pill {
   position: fixed;
   left: 50%;
@@ -4641,15 +4902,26 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
 }
 .stk-xhead {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 14px;
-  /* no cover behind it any more: the block starts below the fixed back arrow */
-  padding: calc(56px + env(safe-area-inset-top, 0px)) 16px 0;
+  /* no reserved strip above the block any more: the back arrow lives in the
+     header row beside the portrait instead of a 56px empty band */
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 0;
   margin-top: 0;
   position: relative;
   z-index: 2;
 }
-.stk-xhead .stk-avatar { width: 88px; height: 88px; border-width: 3px; }
+/* A square, always: stretching the box and letting aspect-ratio derive the width
+   drew an OVAL in Safari, which does not resolve a stretched flex item that way.
+   One length drives both sides, so it is a circle in every engine, and the column
+   is tightened to be about this tall. */
+.stk-xhead { --stk-avatar: clamp(84px, 23vw, 104px); }
+.stk-xhead .stk-avatar {
+  width: var(--stk-avatar);
+  height: var(--stk-avatar);
+  align-self: center;
+  border-width: 3px;
+}
 .stk-xid { flex: 1 1 auto; min-width: 0; }
 /* spacer that used to push the ⋯ right; the identity column does that now */
 .stk-xhead-fill { display: none; }
@@ -4705,7 +4977,9 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
 }
 /* "526 scenes, 0 images, 283 markers" -- one line, each count taps through */
 .stk-xcounts {
-  margin-top: 7px;
+  /* equal air above and below, both tighter: the identity column should be about
+     as tall as the portrait beside it, not taller */
+  margin: 8px 0;
   font-size: 15.5px;
   color: rgba(255, 255, 255, 0.55);
   white-space: nowrap;
@@ -4748,7 +5022,24 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
   overflow: hidden;
 }
 /* (SimpCity) (X) (OnlyFans) -- plain parenthesised labels, no chrome */
-.stk-xlinks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 7px; }
+/* the name and its heart on one line; the heart is a control on the title, so it
+   is smaller than the round 44px button it used to be */
+.stk-xnamerow { display: flex; align-items: center; gap: 10px; }
+.stk-xnamerow .stk-xtitle { margin-bottom: 0; }
+.stk-xfav-inline {
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+}
+.stk-xlinks { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 0; align-items: center; }
+.stk-xlink-reel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #fff;
+  font-weight: 600;
+}
+.stk-xlink-reel svg { opacity: 0.8; }
 .stk-xlink {
   font-size: 12.5px;
   color: #8fb7ff;
@@ -4895,8 +5186,14 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
 .stk-cat .stk-cat-pop {
   left: 0;
   right: auto;
-  top: calc(100% + 8px);
+  /* tightened: 8px of air under the pill read as a gap, not a menu */
+  top: calc(100% + 4px);
   min-width: 258px;
+  /* never wider than the screen it is on, and scroll rather than run off the
+     bottom on a short viewport */
+  max-width: calc(100vw - 20px);
+  max-height: 62vh;
+  overflow-y: auto;
 }
 .stk-cat-pop .stk-pop-item { font-size: 13px; }
 .stk-cat-pop .stk-pop-check { color: #ff2d55; font-size: 13px; }
@@ -5469,6 +5766,13 @@ button.stk-panel-row, .stk-panel-fav { cursor: pointer; }
    set it (older engines without :has just fall through to the class) */
 .stk-info.stk-up,
 .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 52px; }
+
+/* ...but never while the HUD is idle. A bar left open (or a class left behind by
+   a drag that ended as the chrome folded) held the block 52px up, which is the
+   gap between the scrubber and the username. Idle wins: the name sits on the bar. */
+.stk-hud-hidden .stk-info.stk-up,
+.stk-hud-hidden .stk-stage:has(.stk-timeline.stk-open) .stk-info,
+.stk-hud-hidden .stk-info { bottom: 10px; }
 
 /* The in-app fullscreen view also works where only native video can go fullscreen. */
 body.stk-fullscreen-mode :is(.stk-nav, .stk-desk-rail, .stk-gear-fab) { display: none; }
@@ -7259,25 +7563,29 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 /* a performer with no photo: the button lives on the card, shows on hover
    (and always on touch, where there is no hover to show it) */
 .stk-card-wrap { position: relative; flex: 0 0 auto; width: 92px; }
-.stk-card-fix {
-  position: absolute;
-  top: 4px;
-  right: 0;
-  display: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
+/* the picture and the name are separate buttons on a performer card */
+.stk-card-photo,
+.stk-card-body {
+  display: block;
+  width: 100%;
   padding: 0;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, .66);
-  border: 1px solid rgba(255, 255, 255, .3);
-  color: #fff;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
   cursor: pointer;
-  z-index: 2;
 }
-.stk-card-wrap:hover .stk-card-fix,
-.stk-card-fix:focus-visible { display: grid; }
-@media (hover: none) { .stk-card-fix { display: grid; } }
+.stk-card-photo .stk-card-img.stk-card-round { margin: 0 auto; }
+.stk-card-initials { display: grid; place-items: center; }
+.stk-card-initials > span {
+  font-size: 22px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, .62);
+  letter-spacing: .02em;
+}
+.stk-card-body { margin-top: 5px; }
+.stk-card-body .stk-card-title { margin-top: 0; }
 
 .stk-ctx-menu .stk-ctx-danger { color: #ff6b6b; }
 .stk-err { color: #ff8a8a; }
@@ -7641,28 +7949,6 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 }
 
 .stk-rail-avatar-wrap { position: relative; display: inline-flex; }
-.stk-rail-fix {
-  position: absolute;
-  right: -5px;
-  top: -5px;
-  display: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, .78);
-  border: 1px solid rgba(255, 255, 255, .4);
-  color: #fff;
-  cursor: pointer;
-  z-index: 2;
-}
-/* `.stk-rail button` is more specific than the class, so the resting state has
-   to name the rail too or the button never hides */
-.stk-rail .stk-rail-fix { display: none; }
-.stk-rail-avatar-wrap:hover .stk-rail-fix,
-.stk-rail .stk-rail-fix:focus-visible { display: grid; }
-@media (hover: none) { .stk-rail .stk-rail-fix { display: grid; } }
 
 /* the photo picker is a centred dialog: the grid of faces is the content, and
    a phone-height bottom sheet clipped it */
@@ -7672,6 +7958,10 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   z-index: 9400;
   background: rgba(0, 0, 0, .72);
 }
+/* The picker is a fixed-height column: header, a grid that scrolls, footer.
+   A definite height (not just max-height) is what gives the grid a bounded box
+   to scroll inside -- with only a max-height the flex item stayed content-sized
+   and the rows were squashed to fit instead of overflowing. */
 .stk-photo-modal {
   position: fixed;
   left: 50%;
@@ -7683,20 +7973,38 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   gap: 10px;
   box-sizing: border-box;
   width: min(760px, calc(100vw - 24px));
-  max-height: 86vh;
+  height: min(86vh, 760px);
+  max-height: calc(100dvh - 20px);
   padding: 18px 20px 16px;
   background: #101010;
   border: 1px solid rgba(255, 255, 255, .12);
   border-radius: 18px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, .7);
 }
+/* on a phone it is the whole screen: a scrolling sheet beats a shrunken grid */
+@media (max-width: 640px) {
+  .stk-photo-modal {
+    left: 0;
+    top: 0;
+    transform: none;
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+}
 .stk-photo-grid {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  grid-auto-rows: min-content;
+  align-content: start;
   gap: 8px;
   padding-right: 4px;
 }
@@ -7705,9 +8013,12 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   display: block;
   width: 100%;
   box-sizing: border-box;
-  /* a 3:4 box from padding, not aspect-ratio: Safari ignores aspect-ratio on a
-     button here and the <img> then sized the tile to its own 640 px height */
-  padding: 0 0 133.33%;
+  /* a 3:4 box from aspect-ratio with a px floor. The old percentage-padding
+     trick collapsed to a 4 px strip per tile in Safari -- a couple of hundred
+     tiles rendered as a wall of lines -- so the height is declared instead. */
+  aspect-ratio: 3 / 4;
+  min-height: 120px;
+  padding: 0;
   border: 2px solid transparent;
   border-radius: 12px;
   overflow: hidden;
@@ -7716,6 +8027,86 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 }
 .stk-photo-tile img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; }
 .stk-photo-tile.stk-picked { border-color: #ff3b6b; }
+/* ---------- the portrait, big -------------------------------------------
+   A tap on any profile picture lands here: the face at full size, then the two
+   things you can do with it. */
+.stk-portrait-modal {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 9401;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: #101010;
+  border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 20px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .75);
+}
+.stk-portrait-frame {
+  flex: 0 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 14px;
+  background: #000;
+}
+.stk-portrait-frame img {
+  display: block;
+  max-width: 100%;
+  max-height: min(62vh, 520px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+.stk-portrait-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 40px 12px;
+  color: rgba(255, 255, 255, .45);
+  font-size: 12.5px;
+}
+.stk-portrait-initials {
+  display: grid;
+  place-items: center;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  background: #1f1f1f;
+  color: rgba(255, 255, 255, .6);
+  font-size: 34px;
+  font-weight: 700;
+}
+.stk-portrait-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+}
+.stk-portrait-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+.stk-portrait-buttons .stk-btn { flex: 1 1 0; min-width: 140px; }
+/* the performer page's own avatar is now a control (it keeps .stk-avatar's
+   ring and background; only the UA button chrome is dropped) */
+.stk-avatar-btn { padding: 0; cursor: pointer; -webkit-appearance: none; appearance: none; }
+
 .stk-photo-foot { display: flex; align-items: center; gap: 8px; }
 .stk-photo-count { flex: 1 1 auto; font-size: 11.5px; color: rgba(255, 255, 255, .45); }
 .stk-btn-go { background: #ff3b6b; color: #fff; border-color: transparent; font-weight: 600; }
@@ -7883,12 +8274,18 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   position: absolute;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
+  row-gap: 4px;
+  /* a narrow tile used to squeeze the pills until "1080p" rendered as "1080",
+     because a flex item is allowed to shrink and .stk-comp clips its overflow.
+     Pills keep their width now and the group wraps to a second line instead. */
+  flex-wrap: wrap;
   max-width: calc(100% - 12px);
 }
 .stk-comp {
   display: inline-flex;
-  display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 4px;
   padding: 2px 6px;
@@ -7904,7 +8301,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.stk-comp-bl { left: 6px; bottom: 6px; }
+.stk-comp-bl { left: 6px; bottom: 6px; justify-content: flex-start; }
 .stk-comp-br { right: 6px; bottom: 6px; }
 .stk-comp-tl { position: absolute; left: 6px; top: 6px; color: #ff2d55; }
 
@@ -8141,6 +8538,10 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
+/* the app's floating settings gear sits exactly where the performer's options
+   button is: on a performer page the page owns that corner, so the gear stands
+   down and the three dots stay tappable */
+body:has(.stk-xhead) .stk-gear-fab { display: none; }
 .stk-phead-back,
 .stk-phead-more {
   flex: 0 0 38px;
@@ -8249,14 +8650,24 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   transform: translateY(2px);
 }
 .stk-tabbar .stk-cat-on > button:first-child {
-  background: rgba(255, 255, 255, 0.1);
+  /* the pill belongs to the container now, so the caret can sit inside it */
+  background: transparent;
   color: #fff;
+  padding-right: 4px;
 }
+.stk-tabbar .stk-cat-on {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 9px 9px 0 0;
+  padding-right: 6px;
+}
+.stk-tabbar .stk-cat.stk-cat-on > .stk-caret { margin-right: 0; }
 
 /* ---- the big name, and the header copy that replaces it ---------------- */
 .stk-xtitle {
-  margin: 2px 0 6px;
-  font-size: 26px;
+  margin: 2px 0 4px;
+  /* 26px was sized for a header with more room; 20 % down keeps the name
+     readable without pushing the column past the portrait */
+  font-size: 21px;
   line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -8300,10 +8711,22 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   transform: none;
 }
 .stk-tabbar .stk-cat-on > button:first-child {
-  background: #fff;
+  /* the white pill is drawn by the container so the chevron sits inside it;
+     the label itself is transparent */
+  background: transparent;
   color: #000;
-  border-color: #fff !important;
+  border-color: transparent !important;
 }
+.stk-tabbar .stk-cat-on {
+  background: #fff;
+  border: 1px solid #fff;
+  border-radius: 999px;
+  padding-right: 8px;
+  border-bottom: 1px solid #fff !important;
+}
+.stk-tabbar .stk-cat-on > .stk-caret { color: #000; }
+.stk-tabbar .stk-cat-on > .stk-caret:hover,
+.stk-tabbar .stk-cat-on > .stk-caret.stk-caret-on { background: rgba(0, 0, 0, 0.08); color: #000; }
 .stk-tabbar .stk-cat { border-bottom: 0 !important; }
 .stk-tabbar { align-items: center; padding-bottom: 8px; }
 
@@ -8381,6 +8804,125 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   background: rgba(0, 0, 0, 0.82);
   padding: 16px;
 }
+/* the performer page's options menu is an ordinary sheet (.stk-menu-sheet) so it
+   inherits the app's modal head, rows and spacing; this only stacks the rows */
+.stk-menu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stk-phead-more-on { background: rgba(255, 255, 255, 0.12); }
+/* the duplicate badge in the performer header: a count, not a warning */
+.stk-phead-dupe {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  margin-right: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 209, 102, 0.5);
+  background: rgba(255, 209, 102, 0.14);
+  color: #ffd166;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.stk-dupe-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #1b1b1b;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.stk-dupe-run[disabled] { opacity: 0.6; }
+/* the result of a Stash job sits under the row that started it */
+.stk-pmenu-note {
+  margin: 4px 2px 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.55);
+}
+.stk-pmenu-note-err { color: #ff8095; }
+.stk-menu-sheet .stk-actionrow[disabled] { opacity: 0.55; }
+/* ---- performer tag sheet ---- */
+.stk-ptags-path {
+  margin: 0 0 10px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.45);
+  word-break: break-all;
+}
+.stk-ptags-scenes {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+.stk-ptags-scenes input { margin-top: 2px; accent-color: #fe2c55; }
+.stk-ptags-row { margin: 0 0 12px; }
+.stk-ptags-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.45);
+}
+.stk-ptags-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.stk-ptags-add { display: flex; align-items: center; gap: 6px; }
+.stk-ptags-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #161616;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+}
+.stk-ptags-x {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+}
+.stk-ptags-suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.stk-ptags-plus {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 8px 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  background: none;
+  color: rgba(255, 255, 255, 0.7);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.stk-ptags-plus:hover { color: #fff; border-color: rgba(255, 255, 255, 0.4); }
+.stk-ptags-actions { display: flex; gap: 10px; margin-top: 6px; }
 .stk-crop {
   display: flex;
   flex-direction: column;
@@ -8404,6 +8946,453 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset;
   pointer-events: none;
 }
+/* the preview is a circle because the app draws every performer portrait as one */
+.stk-crop-box.stk-crop-round,
+.stk-crop-box.stk-crop-round .stk-crop-mask { border-radius: 50%; }
+.stk-crop-box.stk-crop-round .stk-crop-mask { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3) inset, 0 0 0 2px rgba(0, 0, 0, 0.45); }
 .stk-crop-zoom { display: flex; align-items: center; gap: 10px; color: rgba(255,255,255,0.7); font-size: 12px; }
 .stk-crop-zoom input { width: 200px; }
 .stk-crop-actions { display: flex; gap: 10px; }
+
+/* ---------- GIF studio ----------
+   A crop window over the live picture and an in/out strip under it. The
+   mask is one box-shadow on the crop rect: everything outside it is the
+   same frame at 38%, exactly what the user described. */
+.stk-gif {
+  position: fixed;
+  inset: 0;
+  z-index: 9600;
+  color: #fff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.stk-gif-cropstage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+}
+
+.stk-gif-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 14px 14px;
+  background: linear-gradient(180deg, rgba(0,0,0,.72), rgba(0,0,0,0));
+}
+
+.stk-gif-close {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(24,24,28,.72);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  backdrop-filter: blur(8px);
+}
+.stk-gif-close svg { transform: rotate(180deg); }
+
+.stk-gif-title {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: .2px;
+}
+.stk-gif-span {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255,255,255,.72);
+}
+
+.stk-gif-crop {
+  position: fixed;
+  border: 1.5px solid rgba(255,255,255,.92);
+  border-radius: 3px;
+  box-shadow: 0 0 0 9999px rgba(0,0,0,.38);
+  cursor: move;
+  touch-action: none;
+}
+.stk-gif-crop:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 2px;
+  pointer-events: none;
+}
+.stk-gif-handle {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255,255,255,.96);
+  box-shadow: 0 1px 6px rgba(0,0,0,.5);
+  touch-action: none;
+}
+.stk-gif-nw { left: -13px; top: -13px; cursor: nwse-resize; }
+.stk-gif-ne { right: -13px; top: -13px; cursor: nesw-resize; }
+.stk-gif-sw { left: -13px; bottom: -13px; cursor: nesw-resize; }
+.stk-gif-se { right: -13px; bottom: -13px; cursor: nwse-resize; }
+
+.stk-gif-rule {
+  position: absolute;
+  background: rgba(255,255,255,.42);
+  pointer-events: none;
+}
+.stk-gif-rule-t { left: 33.33%; right: 33.33%; top: 0; height: 1px; }
+.stk-gif-rule-b { left: 33.33%; right: 33.33%; bottom: 0; height: 1px; }
+.stk-gif-rule-l { top: 33.33%; bottom: 33.33%; left: 0; width: 1px; }
+.stk-gif-rule-r { top: 33.33%; bottom: 33.33%; right: 0; width: 1px; }
+
+.stk-gif-size {
+  position: absolute;
+  left: 50%;
+  bottom: -26px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(0,0,0,.72);
+  color: rgba(255,255,255,.85);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.stk-gif-aspects {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  gap: 6px;
+  padding: 0 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.stk-gif-aspects::-webkit-scrollbar { display: none; }
+.stk-gif-aspect {
+  flex: 0 0 auto;
+  border: 1px solid rgba(255,255,255,.18);
+  background: rgba(20,20,24,.72);
+  color: rgba(255,255,255,.82);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 999px;
+  backdrop-filter: blur(10px);
+}
+.stk-gif-aspect.stk-on {
+  background: #fff;
+  color: #000;
+  border-color: #fff;
+}
+
+.stk-gif-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: 12px 14px calc(env(safe-area-inset-bottom, 0px) + 12px);
+  background: rgba(12,12,14,.94);
+  border-top: 1px solid rgba(255,255,255,.08);
+  border-radius: 18px 18px 0 0;
+  backdrop-filter: blur(18px);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.stk-gif-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.stk-gif-readout b { font-size: 15px; font-weight: 650; }
+.stk-gif-readout span { color: rgba(255,255,255,.4); }
+.stk-gif-readout i {
+  font-style: normal;
+  font-size: 12px;
+  color: rgba(255,255,255,.62);
+}
+.stk-gif-readout em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  color: rgba(255,255,255,.42);
+}
+
+.stk-gif-focusrow { display: flex; gap: 6px; }
+.stk-gif-chip {
+  border: 1px solid rgba(255,255,255,.16);
+  background: rgba(255,255,255,.06);
+  color: rgba(255,255,255,.8);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+.stk-gif-chip.stk-on { background: rgba(255,255,255,.9); color: #000; }
+
+.stk-gif-strip {
+  position: relative;
+  height: 46px;
+  margin: 4px 0 2px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #17171b;
+  touch-action: none;
+}
+.stk-gif-cells { position: absolute; inset: 0; display: flex; }
+.stk-gif-cell {
+  flex: 1 1 0;
+  background-color: #1d1d22;
+  background-repeat: no-repeat;
+  border-right: 1px solid rgba(0,0,0,.5);
+}
+.stk-gif-sel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(255,255,255,.14);
+  border-top: 2px solid #fff;
+  border-bottom: 2px solid #fff;
+  pointer-events: none;
+  box-shadow: 0 0 0 999px rgba(0,0,0,.42);
+}
+.stk-gif-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.stk-gif-ph {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  margin-left: -1px;
+  background: #ff3b6b;
+  pointer-events: none;
+}
+.stk-gif-edge {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 18px;
+  margin-left: -9px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.stk-gif-edge:after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 8px;
+  width: 2px;
+  background: #fff;
+}
+.stk-gif-edge-in:before,
+.stk-gif-edge-out:before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  width: 10px;
+  height: 18px;
+  margin-top: -9px;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0,0,0,.6);
+}
+
+.stk-gif-transport {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.stk-gif-tbtn {
+  width: 38px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255,255,255,.08);
+  color: #fff;
+  font-size: 16px;
+}
+.stk-gif-play {
+  width: 46px;
+  height: 38px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: #000;
+  display: grid;
+  place-items: center;
+}
+.stk-gif-now {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255,255,255,.6);
+}
+
+.stk-gif-progress {
+  position: relative;
+  height: 30px;
+  border-radius: 8px;
+  background: rgba(255,255,255,.08);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.stk-gif-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(255,255,255,.24);
+  transition: width .2s linear;
+}
+.stk-gif-progress span { position: relative; }
+
+.stk-gif-error {
+  font-size: 12px;
+  color: #ff7a8a;
+  background: rgba(255,60,90,.12);
+  border-radius: 8px;
+  padding: 7px 10px;
+}
+
+.stk-gif-savebar { display: flex; align-items: center; gap: 8px; }
+.stk-gif-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.06);
+  color: #fff;
+  font-size: 13.5px;
+  padding: 0 12px;
+}
+.stk-gif-name::placeholder { color: rgba(255,255,255,.36); }
+.stk-gif-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.06);
+  color: rgba(255,255,255,.72);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stk-gif-toggle.stk-on { color: #fff; border-color: rgba(255,255,255,.5); }
+.stk-gif-toggle .stk-switch { width: 34px; height: 20px; }
+.stk-gif-toggle .stk-knob { width: 14px; height: 14px; top: 3px; left: 3px; transition: transform 140ms linear; }
+.stk-gif-toggle.stk-on .stk-switch { background: #34d399; }
+.stk-gif-toggle.stk-on .stk-knob { transform: translateX(14px); }
+.stk-gif-save {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: #000;
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.stk-gif-save:disabled { opacity: .5; }
+
+.stk-gif-result {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.stk-gif-result img,
+.stk-gif-result video {
+  width: 100%;
+  max-height: 40vh;
+  object-fit: contain;
+  border-radius: 10px;
+  background: #000;
+}
+.stk-gif-result-row { display: flex; align-items: center; gap: 8px; }
+.stk-gif-result-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: rgba(255,255,255,.5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- discover shelf, opened ----------
+   The row header is a button now: the title on the left, an "All ›" on the
+   right, the whole row still scrolling under it. */
+button.stk-row-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: inherit;
+}
+button.stk-row-h.stk-row-h-more { color: #f2f2f2; }
+.stk-row-h .stk-row-all {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #8f8f96;
+}
+
+.stk-shelf { padding-bottom: 90px; }
+.stk-shelf-count {
+  margin-left: 8px;
+  font-size: 12px;
+  color: #8a8a90;
+  font-variant-numeric: tabular-nums;
+}
+.stk-shelf .stk-sort-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.stk-shelf .stk-sort-menu { position: relative; z-index: 4; }
+.stk-shelf .stk-sort-flip { display: inline-flex; align-items: center; gap: 5px; }
+.stk-shelf-more { display: flex; justify-content: center; padding: 18px 0 8px; }
+
+/* narrow phones: three 30px tools plus three labelled tabs do not fit a 390px
+   row, and the row cannot scroll — the tools were pushed off the right edge, so
+   the View button (long-press for Fit/Fill) was unreachable. Drop the words
+   below 430px; the icons carry the meaning. */
+@media (max-width: 430px) {
+  .stk-tabbar .stk-tab-label { display: none; }
+  .stk-tabbar { gap: 6px; }
+  .stk-tabbar button { padding: 10px 4px 9px; min-width: 0; }
+  .stk-tabtools { flex: 0 0 auto; }
+}

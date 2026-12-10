@@ -14104,7 +14104,7 @@ void main() {
       setResults((current) => Object.assign({}, current, { busy: true }));
       const timer = window.setTimeout(() => {
         gql(
-          `query StashTokSearch($q: String!, $performer: ID) {
+          `query StashTokSearch($q: String!, $performer: [ID!]) {
             findFolders(filter: { q: $q, per_page: 6 }) {
               folders { path }
             }
@@ -14115,13 +14115,13 @@ void main() {
               scene_markers { id title seconds scene { id paths { screenshot } performers { name } } }
             }
             findScenes(
-              scene_filter: { performers: { value: [$performer], modifier: INCLUDES } }
+              scene_filter: { performers: { value: $performer, modifier: INCLUDES } }
               filter: { q: $q, per_page: 12, sort: "date", direction: DESC }
             ) {
               scenes { id title paths { screenshot } files { path duration } performers { name } }
             }
           }`,
-          { q: term, performer: (scope && scope.performerId) || null }
+          { q: term, performer: scope && scope.performerId ? [String(scope.performerId)] : null }
         )
           .then((data) => {
             if (!alive) return;

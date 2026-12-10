@@ -213,7 +213,25 @@ hold is not an iOS selection callout. A plain tap still cycles grid ↔ cards.
 **Lesson for the whole QA pass:** any popup opened by a hold must survive the
 pointerup that opened it. Test those with touch events, not with `mouse.down()`.
 
-### 8.2 (template) …
+### 8.2 Search answered "Nothing matches" for every query (FIXED, 0.2.85)
+
+`$performer: ID` fed `performers: { value: [$performer] }`, which expects `[ID!]`;
+the whole search document failed validation and every section came back empty.
+Fix: `$performer: [ID!]`, pass `[String(id)]` / `null`, `value: $performer`.
+
+### 8.3 The View tool was off-screen below 430px (FIXED, 0.2.85)
+
+`.stk-tabbar` was 432px wide inside a 390px viewport with `overflow: visible`, so the
+third tool (long-press Fit/Fill) was unreachable — the popup fix alone could not help.
+Fix: hide `.stk-tab-label` below 430px and let the row shrink. Assert
+`scrollWidth === clientWidth` and `tool.right < innerWidth`.
+
+### 8.4 Net-time probe 404s on every load (OPEN, low)
+
+`probeNetTime()` fetches `/plugin/stashTok/stashTok.css` — capital T, while the plugin
+id is lowercase. The latency it reports is the latency of a 404.
+
+### 8.5 (template) …
 
 ---
 
