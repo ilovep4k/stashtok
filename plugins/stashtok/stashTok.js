@@ -3883,7 +3883,12 @@ void main() {
      round trip; the file itself is never downloaded, so a fat CSS costs nothing */
   function probeNetTime() {
     const started = performance.now();
-    return fetchBounded(`/plugin/stashTok/stashTok.css?probe=${Date.now()}`, {
+    /* the stylesheet the document actually loaded: the plugin route serves it at
+       /plugin/stashtok/, the standalone page at /plugin/stashtok/assets/app/, and a
+       hardcoded path got one of the two wrong (capital T on a lowercase plugin id) */
+    const sheet = document.querySelector('link[rel="stylesheet"][href*="stashTok.css"]');
+    const href = sheet ? sheet.href.split("?")[0] : "./stashTok.css";
+    return fetchBounded(`${href}?probe=${Date.now()}`, {
       cache: "no-store",
       credentials: "same-origin",
     })

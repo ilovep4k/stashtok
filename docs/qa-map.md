@@ -226,10 +226,11 @@ third tool (long-press Fit/Fill) was unreachable — the popup fix alone could n
 Fix: hide `.stk-tab-label` below 430px and let the row shrink. Assert
 `scrollWidth === clientWidth` and `tool.right < innerWidth`.
 
-### 8.4 Net-time probe 404s on every load (OPEN, low)
+### 8.4 Net-time probe hit a 404 (FIXED, 0.2.86)
 
-`probeNetTime()` fetches `/plugin/stashTok/stashTok.css` — capital T, while the plugin
-id is lowercase. The latency it reports is the latency of a 404.
+`probeNetTime()` fetched `/plugin/stashTok/stashTok.css` — capital T on a lowercase
+plugin id — so the latency it reported was the latency of a 404. It now derives the
+URL from the stylesheet the document actually loaded.
 
 ### 8.5 (template) …
 
