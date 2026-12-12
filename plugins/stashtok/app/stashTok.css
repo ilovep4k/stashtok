@@ -7981,18 +7981,27 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   border-radius: 18px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, .7);
 }
-/* on a phone it is the whole screen: a scrolling sheet beats a shrunken grid */
+/* On a phone the picker is a bottom sheet, not a full screen: it arrives from
+   the bottom edge, it can be dragged back down, and the feed stays visible
+   behind it. A full-screen takeover had nothing to pull against, so "get me out
+   of here" was a hunt for the X. */
 @media (max-width: 640px) {
   .stk-photo-modal {
     left: 0;
-    top: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
     transform: none;
-    width: 100vw;
-    height: 100dvh;
-    max-height: 100dvh;
+    width: auto;
+    height: auto;
+    max-height: 88dvh;
+    margin: 0;
     border: 0;
-    border-radius: 0;
-    padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    border-radius: 18px 18px 0 0;
+    border-top: 1px solid rgba(255, 255, 255, .12);
+    padding: 10px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -20px 60px rgba(0, 0, 0, .55);
+    animation: stk-rise 200ms ease-out;
   }
 }
 .stk-photo-grid {
@@ -9395,4 +9404,659 @@ button.stk-row-h.stk-row-h-more { color: #f2f2f2; }
   .stk-tabbar { gap: 6px; }
   .stk-tabbar button { padding: 10px 4px 9px; min-width: 0; }
   .stk-tabtools { flex: 0 0 auto; }
+}
+
+
+/* ---- sheets: grab, materials, and the scroll edge -------------------------
+   A sheet you can drag needs a handle that says so before the finger arrives,
+   and its own scroller must not hand momentum to the page underneath. */
+.stk-grab {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto 10px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, .24);
+  flex: 0 0 auto;
+}
+.stk-desktop .stk-grab { display: none; }
+.stk-sheet,
+.stk-photo-modal {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+/* a bright top edge is light catching the material; the shadow is what makes a
+   big surface read as thicker than a small chip */
+.stk-sheet {
+  box-shadow: 0 -18px 50px rgba(0, 0, 0, .5);
+}
+/* the sheet has the grabber instead of a hard header rule */
+.stk-sheet h3 { margin-bottom: 2px; }
+
+/* Reduced motion is not "no feedback": the sheet cross-fades in place instead
+   of sliding, and the grab still works (the drag itself is 1:1, not animated). */
+@media (prefers-reduced-motion: reduce) {
+  .stk-sheet,
+  .stk-photo-modal,
+  .stk-photo-backdrop,
+  .stk-sheet-backdrop {
+    animation: none !important;
+    transition: opacity 160ms ease !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .stk-sheet-backdrop { background: rgba(0, 0, 0, .8); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .stk-photo-backdrop { background: rgba(0, 0, 0, .88); }
+}
+@media (prefers-contrast: more) {
+  .stk-sheet,
+  .stk-photo-modal { background: #000; border-color: rgba(255, 255, 255, .4); }
+}
+
+/* iOS zooms the whole page when a text field under 16px takes focus — the nav
+   bar then balloons and there is no obvious way back. Fields are 16px on
+   touch, which is also the size iOS controls ship at. */
+@supports (-webkit-touch-callout: none) {
+  .stk-sheet input,
+  .stk-sheet textarea,
+  .stk-sheet select,
+  .stk-photo-modal input,
+  .stk-search-input {
+    font-size: 16px;
+  }
+}
+
+
+/* ==================================================================
+   APPLE DESIGN PASS
+   ------------------------------------------------------------------
+   A refine-only layer over the shipped stylesheet: no layout is
+   restructured, every rule here changes colour, type, radius, shadow
+   or motion. It sits at the end of the file, so it wins ties against
+   the several older passes that redeclare the same classes.
+
+   The three ideas:
+
+   1. ONE TYPE SYSTEM. Sizes carry their own tracking (tight on titles,
+      loose on micro labels), weight does the emphasising instead of
+      size, and every number is tabular so counts do not jitter.
+   2. DEPTH BY EDGE, NOT BY BLUR. Surfaces separate with a bright top
+      hairline and a shadow, not with backdrop-filter: this app has a
+      documented history of full-screen blur blending being what pegs
+      the renderer over a playing clip, so glass is simulated. The one
+      real material is the desktop rail, which never sits over video.
+   3. SPRINGS, NOT EASES. Presses answer on pointer-down and settle on
+      a decelerating curve; nothing waits for the release.
+   ================================================================== */
+
+/* ---------- 1. tokens ------------------------------------------------- */
+:root,
+.stash-tok,
+.stash-tok-wrap,
+.stk-app,
+.stk-desktop,
+.stk-settings {
+  /* type: the platform face, with real optical sizing */
+  --stk-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --stk-font-optical: auto;
+
+  /* a size ladder where each rung carries its own tracking */
+  --stk-t-display: 30px;
+  --stk-t-display-ls: -0.026em;
+  --stk-t-title: 22px;
+  --stk-t-title-ls: -0.019em;
+  --stk-t-head: 17px;
+  --stk-t-head-ls: -0.011em;
+  --stk-t-body: 15px;
+  --stk-t-body-ls: -0.003em;
+  --stk-t-call: 13.5px;
+  --stk-t-call-ls: 0em;
+  --stk-t-caption: 12.5px;
+  --stk-t-caption-ls: 0.004em;
+  --stk-t-micro: 11px;
+  --stk-t-micro-ls: 0.08em;
+
+  --stk-lh-display: 1.08;
+  --stk-lh-title: 1.16;
+  --stk-lh-body: 1.42;
+
+  /* elevation: four surfaces that actually step, plus two hairlines */
+  --stk-e0: #000000;
+  --stk-e1: #141416;
+  --stk-e2: #1c1c1f;
+  --stk-e3: #26262a;
+  --stk-e4: #313136;
+  --stk-hair: rgba(255, 255, 255, 0.085);
+  --stk-hair-hi: rgba(255, 255, 255, 0.16);
+  --stk-hair-top: inset 0 0.5px 0 rgba(255, 255, 255, 0.11);
+
+  /* one accent, with the two states it needs */
+  --stk-accent: #ff2d55;
+  --stk-accent-press: #e31b43;
+  --stk-accent-soft: rgba(255, 45, 85, 0.16);
+
+  /* radii: a continuous-feeling ladder, not four arbitrary numbers */
+  --stk-radius-sm: 9px;
+  --stk-radius: 13px;
+  --stk-radius-lg: 18px;
+  --stk-radius-xl: 24px;
+  --stk-radius-pill: 999px;
+
+  /* motion: one decelerating spring for things that appear, one short
+     ease for state colours, nothing linear */
+  --stk-ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --stk-ease-out: cubic-bezier(0.25, 0.8, 0.35, 1);
+  --stk-dur-press: 110ms;
+  --stk-dur-fast: 170ms;
+  --stk-dur: 280ms;
+  --stk-dur-sheet: 340ms;
+
+  /* shadow: two layers — a tight contact shadow and a wide ambient one */
+  --stk-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.34);
+  --stk-shadow-2: 0 2px 6px rgba(0, 0, 0, 0.45), 0 24px 64px rgba(0, 0, 0, 0.55);
+  --stk-shadow-up: 0 -1px 0 rgba(255, 255, 255, 0.06), 0 -12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- 2. rendering fundamentals --------------------------------- */
+.stash-tok,
+.stash-tok-wrap,
+.stk-app {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
+  font-synthesis: none;
+  font-variant-ligatures: common-ligatures;
+  letter-spacing: var(--stk-t-body-ls);
+}
+
+/* a tab tap should never wait 300 ms for a double-tap guess */
+.stash-tok button,
+.stash-tok a,
+.stash-tok [role="button"],
+.stk-app button,
+.stk-app a,
+.stk-app [role="button"] {
+  touch-action: manipulation;
+}
+
+/* selection belongs to the accent, not to the browser default */
+.stash-tok ::selection,
+.stk-app ::selection {
+  background: var(--stk-accent-soft);
+  color: #fff;
+}
+
+/* keyboard focus is visible and never confused with a pressed state;
+   pointer focus stays clean */
+.stash-tok :focus { outline: none; }
+.stash-tok :focus-visible,
+.stk-app :focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.75);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* thin, unobtrusive scrollbars on the desktop panes */
+.stk-page,
+.stk-desk-rail,
+.stk-sheet {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+.stk-page::-webkit-scrollbar,
+.stk-sheet::-webkit-scrollbar { width: 8px; height: 8px; }
+.stk-page::-webkit-scrollbar-thumb,
+.stk-sheet::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+.stk-page::-webkit-scrollbar-track,
+.stk-sheet::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 3. type: each rung sized and tracked as a set ------------- */
+.stk-page-title-lg,
+.stk-page h2,
+.stk-sheet-title {
+  font-family: var(--stk-font);
+  font-size: var(--stk-t-title);
+  font-weight: 700;
+  line-height: var(--stk-lh-title);
+  letter-spacing: var(--stk-t-title-ls);
+  font-optical-sizing: auto;
+}
+.stk-sheet h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.014em; }
+.stk-sheet-title { font-size: 20px; letter-spacing: -0.016em; }
+.stk-sheet h4,
+.stk-section-label {
+  font-size: var(--stk-t-micro);
+  font-weight: 700;
+  letter-spacing: var(--stk-t-micro-ls);
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+/* body copy sits a touch looser, small copy a touch tighter */
+.stk-pref-copy span,
+.stk-switch-copy,
+.stk-actionrow,
+.stk-dialog,
+.stk-sheet p { letter-spacing: var(--stk-t-body-ls); }
+.stk-pref-copy small,
+.stk-switch-copy small,
+.stk-actionrow > small,
+.stk-card-sub,
+.stk-sheet h4 { letter-spacing: var(--stk-t-caption-ls); }
+
+/* every figure the app prints is tabular: a growing count must not shove
+   the row it lives in */
+.stk-time,
+.stk-card-dur,
+.stk-tile-dur,
+.stk-tile-marks,
+.stk-comp,
+.stk-tasks-pill-pct,
+.stk-chip-n,
+.stk-kv dd,
+.stk-nerds,
+.stk-marker-at { font-variant-numeric: tabular-nums; }
+
+/* ---------- 4. controls ---------------------------------------------- */
+/* one button skin, pressed on pointer-down, released on a spring */
+.stk-btn,
+.stk-sort-btn,
+.stk-ops-btn,
+.stk-more-btn,
+.stk-seeall,
+.stk-btn-primary {
+  border-radius: var(--stk-radius);
+  border-color: var(--stk-hair-hi);
+  background: var(--stk-e2);
+  box-shadow: var(--stk-hair-top);
+  font-family: var(--stk-font);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  transition:
+    transform var(--stk-dur-press) var(--stk-ease-out),
+    background-color var(--stk-dur-fast) var(--stk-ease-out),
+    border-color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-btn:active,
+.stk-sort-btn:active,
+.stk-ops-btn:active,
+.stk-more-btn:active,
+.stk-seeall:active {
+  transform: scale(0.965);
+  background: var(--stk-e3);
+  transition-duration: 60ms;
+}
+.stk-btn.stk-primary,
+.stk-btn-primary {
+  background: var(--stk-accent);
+  border-color: transparent;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset;
+}
+.stk-btn.stk-primary:active,
+.stk-btn-primary:active { background: var(--stk-accent-press); }
+
+/* round icon buttons sit on glass, so they get a hairline rather than a fill */
+.stk-btn-icon,
+.stk-page-x,
+.stk-phead-more,
+.stk-sheet-close {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: var(--stk-hair-top);
+  transition:
+    transform var(--stk-dur-press) var(--stk-ease-out),
+    background-color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-btn-icon:active,
+.stk-page-x:active,
+.stk-phead-more:active,
+.stk-sheet-close:active { transform: scale(0.92); background: rgba(255, 255, 255, 0.18); }
+
+/* fields: a 13 px radius well with an inner top shade, focus lifts them */
+.stk-field,
+.stk-perf-tools input,
+.stk-folder-tools input {
+  height: var(--stk-control);
+  border-radius: var(--stk-radius);
+  border-color: var(--stk-hair);
+  background: var(--stk-e1);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.4);
+  font-family: var(--stk-font);
+  font-size: var(--stk-t-body);
+  letter-spacing: var(--stk-t-body-ls);
+  transition: border-color var(--stk-dur-fast) var(--stk-ease-out),
+    background-color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-field::placeholder { color: rgba(255, 255, 255, 0.34); }
+.stk-field:focus {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: var(--stk-e2);
+}
+
+/* segmented pills and chips read as one family */
+.stk-pill,
+.stk-chip,
+.stk-fan-chip,
+.stk-pillpop-chip {
+  border-radius: var(--stk-radius-pill);
+  border-color: var(--stk-hair-hi);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: var(--stk-hair-top);
+  font-weight: 600;
+  letter-spacing: 0.002em;
+  transition:
+    transform var(--stk-dur-press) var(--stk-ease-out),
+    background-color var(--stk-dur-fast) var(--stk-ease-out),
+    color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-pill:active,
+.stk-chip:active { transform: scale(0.955); }
+.stk-pill.stk-active {
+  background: #fff;
+  border-color: #fff;
+  color: #0b0b0c;
+  box-shadow: none;
+}
+.stk-chip-on,
+.stk-fan-chip.stk-on,
+.stk-pillpop-chip.stk-on {
+  background: var(--stk-accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: none;
+}
+
+/* the switch: a real iOS switch, knob on a spring, colour on an ease */
+.stk-switch {
+  width: 47px;
+  height: 29px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.12);
+  transition: background-color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-knob {
+  top: 2.5px;
+  left: 2.5px;
+  width: 24px;
+  height: 24px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), 0 0.5px 0 rgba(0, 0, 0, 0.3);
+  transition: transform var(--stk-dur) var(--stk-ease-spring);
+}
+.stk-switch-row.stk-on .stk-knob { transform: translateX(18px); }
+
+/* settings rows: a hairline list, the way iOS groups preferences */
+.stk-pref {
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--stk-hair);
+  letter-spacing: var(--stk-t-body-ls);
+}
+.stk-pref:last-child { border-bottom: 0; }
+.stk-pref-copy span { font-size: var(--stk-t-body); font-weight: 500; }
+.stk-pref-copy small { color: rgba(255, 255, 255, 0.48); line-height: 1.35; }
+
+/* ---------- 5. sheets and dialogs ------------------------------------ */
+/* The scrim deepens rather than blurring harder: one cheap full-screen
+   paint, and the sheet reads as a layer lifted off a dimmed frame. */
+.stk-sheet-backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  transition: opacity var(--stk-dur) var(--stk-ease-out);
+}
+.stk-sheet {
+  background: linear-gradient(180deg, #1b1b1e 0%, #131315 62%);
+  border-top: 1px solid var(--stk-hair-hi);
+  border-top-left-radius: var(--stk-radius-xl);
+  border-top-right-radius: var(--stk-radius-xl);
+  box-shadow: var(--stk-shadow-up);
+  padding-top: 18px;
+  animation: stk-sheet-up var(--stk-dur-sheet) var(--stk-ease-spring);
+}
+/* the grabber: the one control an iOS sheet always has, drawn so the
+   sheet cannot be mistaken for a page cut off at the bottom */
+.stk-sheet::before {
+  content: "";
+  position: sticky;
+  top: -18px;
+  display: block;
+  width: 36px;
+  height: 5px;
+  margin: -10px auto 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  z-index: 3;
+  pointer-events: none;
+}
+@keyframes stk-sheet-up {
+  from { transform: translateY(28px) scale(0.985); opacity: 0; }
+  60%  { opacity: 1; }
+  to   { transform: none; opacity: 1; }
+}
+/* the desktop sheet is a floating card, so it materialises in place:
+   it grows from just under its resting size instead of sliding in */
+.stk-desktop .stk-sheet {
+  background: linear-gradient(180deg, #1d1d20 0%, #141417 70%);
+  border: 1px solid var(--stk-hair-hi);
+  border-radius: var(--stk-radius-xl);
+  box-shadow: var(--stk-shadow-2);
+  animation: stk-sheet-pop var(--stk-dur) var(--stk-ease-spring);
+}
+@keyframes stk-sheet-pop {
+  from { transform: translate(-50%, -50%) scale(0.965); opacity: 0; }
+  to   { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+}
+.stk-sheet-title { color: #fff; margin-bottom: 12px; }
+.stk-sheet-close { color: rgba(255, 255, 255, 0.6); }
+
+/* action rows: translucent cells on the sheet, not opaque cards stacked
+   on it. Press answers immediately and the row stays put. */
+.stk-menu-sheet .stk-actionrow,
+.stk-photo-actions .stk-actionrow {
+  background: rgba(255, 255, 255, 0.055);
+  border: 0;
+  border-radius: var(--stk-radius);
+  box-shadow: var(--stk-hair-top);
+  margin-top: 8px;
+  padding: 13px 14px;
+  font-size: var(--stk-t-body);
+  font-weight: 500;
+  letter-spacing: var(--stk-t-body-ls);
+  transition:
+    transform var(--stk-dur-press) var(--stk-ease-out),
+    background-color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-menu-sheet .stk-actionrow:active,
+.stk-photo-actions .stk-actionrow:active {
+  background: rgba(255, 255, 255, 0.13);
+  transform: scale(0.99);
+  transition-duration: 60ms;
+}
+.stk-menu-sheet .stk-actionrow > small,
+.stk-photo-actions .stk-actionrow > small {
+  color: rgba(255, 255, 255, 0.42);
+  font-size: var(--stk-t-caption);
+  font-weight: 400;
+}
+.stk-photo-actions .stk-actionrow-on {
+  border: 1px solid rgba(255, 45, 85, 0.6);
+  color: #ff5f7a;
+  background: var(--stk-accent-soft);
+}
+
+/* ---------- 6. chrome ------------------------------------------------ */
+/* Bottom bar: an edge that catches light, and a shadow so content
+   scrolls UNDER it rather than stopping at a painted line. */
+.stk-nav {
+  background: rgba(10, 10, 12, 0.95);
+  border-top: 0;
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.09),
+    0 -10px 30px rgba(0, 0, 0, 0.45);
+  padding-top: 3px;
+}
+.stk-nav button {
+  position: relative;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition:
+    transform var(--stk-dur-press) var(--stk-ease-out),
+    color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-nav button:active { transform: scale(0.9); }
+.stk-nav button svg {
+  transition: transform var(--stk-dur) var(--stk-ease-spring);
+}
+.stk-nav button.stk-active { color: #fff; }
+.stk-nav button.stk-active svg {
+  transform: translateY(-1px) scale(1.05);
+  filter: none;
+}
+
+/* Category tabs: the white pill is the app's own selection language and it
+   stays exactly as tuned (same geometry, same paddings, so the caret gaps are
+   untouched); what changes is only how the states arrive — colour and the
+   chevron's flip now settle on a spring instead of snapping. */
+.stk-tabbar .stk-cat,
+.stk-tabbar .stk-cat-on > button:first-child,
+.stk-tabbar .stk-cat:not(.stk-cat-on) > button:first-child {
+  transition: background-color var(--stk-dur-fast) var(--stk-ease-out),
+    color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-tab-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.004em;
+}
+.stk-tabbar .stk-caret {
+  transition: transform var(--stk-dur) var(--stk-ease-spring),
+    color var(--stk-dur-fast) var(--stk-ease-out),
+    background-color var(--stk-dur-fast) var(--stk-ease-out);
+}
+
+/* Desktop rail: the one genuinely translucent surface in the app. It
+   never covers a playing clip — the feed sits beside it — so a real
+   material is affordable here and nowhere else. */
+.stk-desktop .stk-desk-rail {
+  background: rgba(16, 16, 18, 0.72);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  backdrop-filter: blur(28px) saturate(165%);
+  border-right: 1px solid var(--stk-hair);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
+}
+
+/* ---------- 7. cards and tiles --------------------------------------- */
+.stk-card-img,
+.stk-tile,
+.stk-sr-card,
+.stk-card {
+  border-radius: var(--stk-radius);
+}
+.stk-card-img {
+  border-radius: var(--stk-radius);
+  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+}
+/* a hero is pressable, so it must answer before the finger lifts. The tile's
+   own opacity transition (its entrance) is kept: replacing it would strand a
+   half-faded tile. */
+.stk-card,
+.stk-tile,
+.stk-sr-card {
+  transition: transform var(--stk-dur-press) var(--stk-ease-out),
+    opacity var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-card:active,
+.stk-tile:active,
+.stk-sr-card:active { transform: scale(0.975); transition-duration: 70ms; }
+.stk-card-img.stk-card-round { box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14); }
+.stk-card-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: var(--stk-t-caption-ls);
+  color: rgba(255, 255, 255, 0.86);
+}
+.stk-card-sub { color: rgba(255, 255, 255, 0.44); }
+.stk-card-dur,
+.stk-tile-dur,
+.stk-comp {
+  background: rgba(0, 0, 0, 0.62);
+  border-radius: 7px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.008em;
+  -webkit-backdrop-filter: none;
+}
+
+/* the search rails' headings, so a shelf reads as a label over content */
+.stk-search-section h4,
+.stk-sr-name { letter-spacing: var(--stk-t-caption-ls); }
+
+/* ---------- 8. player chrome ----------------------------------------- */
+/* The rail keeps its drop shadows for legibility over a bright frame. Its
+   press feedback is opacity rather than transform, because the heart runs a
+   scale pop while it is pressed and the two must not fight for `transform`. */
+.stk-rail button {
+  transition: opacity var(--stk-dur-press) var(--stk-ease-out),
+    color var(--stk-dur-fast) var(--stk-ease-out);
+}
+.stk-rail button:active { opacity: 0.75; }
+
+/* the caption: one line of type with a real weight hierarchy */
+.stk-caption,
+.stk-info { letter-spacing: var(--stk-t-body-ls); }
+
+/* ---------- 9. reduced motion, transparency, contrast ----------------- */
+/* Reduced motion is a gentler equivalent, not no feedback: nothing
+   travels, everything cross-fades, and presses still answer. */
+@media (prefers-reduced-motion: reduce) {
+  .stk-sheet,
+  .stk-desktop .stk-sheet {
+    animation-duration: 1ms !important;
+    animation-name: stk-soft-fade !important;
+  }
+  @keyframes stk-soft-fade { from { opacity: 0; } to { opacity: 1; } }
+  .stk-card:active,
+  .stk-tile:active,
+  .stk-sr-card:active,
+  .stk-btn:active,
+  .stk-nav button:active,
+  .stk-menu-sheet .stk-actionrow:active { transform: none; background: rgba(255, 255, 255, 0.12); }
+  /* opacity is not vestibular, so the rail keeps its press feedback */
+  .stk-knob,
+  .stk-nav button svg,
+  .stk-tabbar .stk-caret { transition: opacity var(--stk-dur-fast) ease; }
+  .stk-knob { transition: transform 1ms; }
+}
+/* Asked for less transparency: the rail stops being glass, nothing is
+   left half-seen. */
+@media (prefers-reduced-transparency: reduce) {
+  .stk-desktop .stk-desk-rail {
+    background: #0e0e10;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .stk-nav { background: #0a0a0c; }
+  .stk-menu-sheet .stk-actionrow,
+  .stk-photo-actions .stk-actionrow { background: #1e1e21; }
+}
+/* Asked for more contrast: define every edge instead of hinting at it. */
+@media (prefers-contrast: more) {
+  :root {
+    --stk-hair: rgba(255, 255, 255, 0.3);
+    --stk-hair-hi: rgba(255, 255, 255, 0.45);
+  }
+  .stk-menu-sheet .stk-actionrow,
+  .stk-photo-actions .stk-actionrow {
+    background: #101012;
+    border: 1px solid rgba(255, 255, 255, 0.32);
+  }
+  .stk-nav { border-top: 1px solid rgba(255, 255, 255, 0.35); }
+  .stk-card-img,
+  .stk-tile { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28); }
+  .stk-btn,
+  .stk-field { border-color: rgba(255, 255, 255, 0.4); }
 }
