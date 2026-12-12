@@ -9469,6 +9469,7 @@ button.stk-row-h.stk-row-h-more { color: #f2f2f2; }
 }
 
 
+
 /* ==================================================================
    APPLE DESIGN PASS
    ------------------------------------------------------------------
@@ -9819,20 +9820,23 @@ button.stk-row-h.stk-row-h-more { color: #f2f2f2; }
   animation: stk-sheet-up var(--stk-dur-sheet) var(--stk-ease-spring);
 }
 /* the grabber: the one control an iOS sheet always has, drawn so the
-   sheet cannot be mistaken for a page cut off at the bottom */
+   sheet cannot be mistaken for a page cut off at the bottom. Sheets that
+   already carry a .stk-grab element keep theirs — one handle, never two. */
 .stk-sheet::before {
   content: "";
   position: sticky;
   top: -18px;
   display: block;
   width: 36px;
-  height: 5px;
-  margin: -10px auto 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
+  height: 4px;
+  margin: -10px auto 9px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.24);
   z-index: 3;
   pointer-events: none;
 }
+.stk-sheet:has(.stk-grab)::before,
+.stk-sheet.stk-photo-modal::before { display: none; }
 @keyframes stk-sheet-up {
   from { transform: translateY(28px) scale(0.985); opacity: 0; }
   60%  { opacity: 1; }
