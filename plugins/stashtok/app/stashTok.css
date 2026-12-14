@@ -283,8 +283,9 @@
   pointer-events: auto;
   /* the VR view is a canvas at z-index 3 covering the whole frame; without a
      stacking order of its own the rail painted underneath it and heart / marker
-     simply were not there on a VR clip */
-  z-index: 4;
+     simply were not there on a VR clip. It also has to outrank the timeline
+     band (30), which now reaches up behind the rail's lower buttons. */
+  z-index: 34;
 }
 .stk-rail button {
   background: none;
@@ -355,10 +356,14 @@
   position: absolute;
   left: 0;
   right: 0;
-  /* the bar rests on the base of the video, and the grab area reaches one third
-     of the way into the nav so a tap there scrubs instead of switching tabs */
+  /* the bar itself is 5 px; the band it lives in is the gesture area, and it
+     reaches up over the caption block. Nothing in the caption is a control
+     except the performer's name, so a tap anywhere in the band seeks to that
+     point and a drag scrubs — no need to lift the text out of the way. */
   bottom: 0;
-  height: 44px;
+  /* on a short landscape stage 116 px would eat half the clip, so the band
+     follows the viewport down to roughly the caption's own height */
+  height: min(116px, 34vh);
   z-index: 30;
   display: flex;
   align-items: flex-end;
@@ -1030,16 +1035,17 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  /* the caption band is a scrub gesture area: a drag anywhere on the text
-     seeks, and only the username and the "more" link stay as controls */
-  pointer-events: auto;
+  /* the text is not a surface: it lets every gesture through to the timeline
+     band underneath, which is what scrubs and seeks. Only the real controls
+     (the performer's name, the "more" link) take pointer events back. */
+  pointer-events: none;
   touch-action: none;
   text-shadow: 0 1px 4px rgba(0,0,0,.85);
   /* above the timeline's 44px grab band: with the HUD hidden the info block
      drops onto the bar, and the hashtags under the username must stay tappable */
   z-index: 31;
 }
-.stk-info > * { pointer-events: auto; }
+.stk-info :is(button, a, [role="button"]) { pointer-events: auto; }
 .stk-info-perf {
   display: flex;
   align-items: center;
@@ -1313,6 +1319,69 @@
   color: #ff2d55;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
 }
+
+/* a clip's flags, drawn on its tile: the long-press sheet writes these, and a
+   marked duplicate is otherwise invisible until someone reopens the sheet */
+.stk-tile-flags {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  display: flex;
+  gap: 4px;
+  pointer-events: none;
+}
+.stk-tile-flag {
+  flex: 0 0 auto;
+  background: rgba(255, 45, 85, .92);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.stk-tile-dupemark { background: rgba(255, 209, 102, .95); color: #1a1a1a; }
+
+/* ---- scene long-press sheet ---- */
+.stk-scene-meta {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, .5);
+  letter-spacing: .01em;
+}
+.stk-filerows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 0;
+  max-height: 38vh;
+  overflow-y: auto;
+}
+.stk-filerow {
+  background: #141414;
+  border: 1px solid rgba(255, 255, 255, .07);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.stk-filerow > b { display: block; font-size: 12px; font-weight: 600; color: #fff; }
+.stk-filerow-path {
+  margin-top: 3px;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, .42);
+  word-break: break-all;
+}
+.stk-filerow-meta { margin-top: 3px; font-size: 10.5px; color: rgba(255, 255, 255, .62); }
+
+/* ---- folder -> performer/studio ---- */
+.stk-promote-label {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: rgba(255, 255, 255, .45);
+}
+.stk-promote-input { width: 100%; box-sizing: border-box; }
 
 /* ---------- two-up scene view (gallery button on a profile) ---------- */
 .stk-pairs {
@@ -1917,7 +1986,8 @@
    together, order unchanged. */
 /* the scrub bar grows to 58 px when open (the desktop feed shows it open), so the
    rail steps up by the same 14 px and keeps its 8 px of air above the bar */
-.stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 66px; }
+/* the rail does not step up when the bar opens: the band is invisible and the
+   rail's own buttons sit above it (z-index), so nothing needs moving. */
 .stk-rail button {
   gap: 4px;
   font-size: 11px;
@@ -1959,6 +2029,12 @@
 
 /* top bar: centred, with the active feed underlined */
 .stk-top { padding: calc(12px + env(safe-area-inset-top)) 14px 10px; }
+/* The fixed Back arrow owns this corner on the player; the feed's own row
+   (menu, mute, reel) sat under it, so the arrow was drawn on top of the menu
+   button and neither was reliably tappable. Start the row after the arrow. */
+body:has(.stk-feed-back.stk-back-fixed) .stk-top.stk-top-left {
+  padding-left: calc(52px + env(safe-area-inset-left, 0px));
+}
 .stk-feed-pill {
   font-size: 14px;
   font-weight: 600;
@@ -2440,8 +2516,9 @@ input.stk-slider[type="range"]::-moz-range-thumb {
   color: #fff;
   cursor: pointer;
 }
-.stk-timeline-inner { height: 5px; }
-.stk-timeline.stk-scrubbing .stk-timeline-inner { height: 9px; }
+/* a third thinner than the first pass: 12 → 8 open, 9 → 6 mid-drag, 5 → 3 at rest */
+.stk-timeline-inner { height: 3px; }
+.stk-timeline.stk-scrubbing .stk-timeline-inner { height: 6px; }
 
 /* the top third of the tab bar is a scrub zone: taps there seek, they don't switch tabs */
 .stk-nav {
@@ -2496,32 +2573,28 @@ input.stk-slider[type="range"]::-moz-range-thumb {
   pointer-events: auto;
 }
 
-/* tapping the caption opens a real scrub bar: taller, with a knob to grab, and
-   the empty track readable against bright frames */
-.stk-timeline.stk-open { height: 58px; }
+/* tapping the caption opens a real scrub bar: taller, with a dot to grab, and
+   the empty track readable against bright frames. It does not lift off the
+   bottom: the line sits flush on the tab bar, and the dot rides above it. */
+.stk-timeline.stk-open { padding-bottom: 0; }
 .stk-timeline.stk-open .stk-timeline-inner {
-  height: 16px;
-  border-radius: 8px;
+  height: 8px;
+  border-radius: 0;
   background: rgba(255, 255, 255, .3);
   box-shadow: 0 2px 12px rgba(0, 0, 0, .5);
 }
-.stk-timeline.stk-open .stk-timeline-fill { border-radius: 8px 0 0 8px; }
-.stk-timeline-knob {
-  position: absolute;
-  /* the bar rests on the base of the video, and the stage clips at that edge:
-     a centred 22px knob had its lower half cut off by the tab bar. Sitting the
-     knob on the bar's own bottom edge keeps the whole dot visible without
-     lifting the bar into the caption. */
-  bottom: 0;
-  width: 22px;
-  height: 22px;
-  margin: 0 0 0 -11px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 7px rgba(0, 0, 0, .6);
-  pointer-events: none;
-  z-index: 3;
-}
+/* the phone's bar runs the full width, so its ends are square: a rounded cap on
+   a flush edge reads as a bar that stops short of the screen. Desktop insets the
+   bar by 10px each side, so there the ends stay rounded. */
+.stk-timeline.stk-open .stk-timeline-fill { border-radius: 0; }
+.stk-desktop .stk-timeline-inner { border-radius: 6px; }
+.stk-desktop .stk-timeline-fill { border-radius: 6px 0 0 6px; }
+.stk-desktop .stk-timeline.stk-open .stk-timeline-inner { border-radius: 6px; }
+.stk-desktop .stk-timeline.stk-open .stk-timeline-fill { border-radius: 6px 0 0 6px; }
+/* no playhead dot: the fill's leading edge IS the playhead. A 16px circle on a
+   12px bar bottom-flush with the tab bar read as a blob squatting on the line
+   (the user's verdict), so the white fill alone marks the position. Do not add a
+   knob back — the drag target is the whole band, and the fill follows the finger. */
 
 /* ---------------- long press: pip, then a quick menu at the thumb ---------------- */
 
@@ -3006,8 +3079,13 @@ body.stk-anim .stk-account:active {
   opacity: 1;
 }
 
-/* a profile page brings its own buttons; the floating gear lands on the heart */
-.stash-tok-wrap:has(.stk-profile-name) .stk-gear-fab {
+/* a profile page brings its own buttons; the floating gear lands on the heart.
+   Folder pages are the same page shape (.stk-phead) but have no .stk-profile-name,
+   so the gear used to sit exactly on their options button and eat the click --
+   which reads as "there is no way to do this". Settings live in the drawer. */
+.stash-tok-wrap:has(.stk-profile-name) .stk-gear-fab,
+.stash-tok-wrap:has(.stk-phead) .stk-gear-fab,
+body:has(.stk-phead) .stk-gear-fab {
   display: none;
 }
 
@@ -4904,9 +4982,8 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
   display: flex;
   align-items: stretch;
   gap: 14px;
-  /* no reserved strip above the block any more: the back arrow lives in the
-     header row beside the portrait instead of a 56px empty band */
-  padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 0;
+  /* no cover behind it any more: the block starts below the fixed back arrow */
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 16px 0;
   margin-top: 0;
   position: relative;
   z-index: 2;
@@ -5186,14 +5263,8 @@ html.stk-mono { filter: grayscale(1) contrast(1.06); }
 .stk-cat .stk-cat-pop {
   left: 0;
   right: auto;
-  /* tightened: 8px of air under the pill read as a gap, not a menu */
-  top: calc(100% + 4px);
+  top: calc(100% + 8px);
   min-width: 258px;
-  /* never wider than the screen it is on, and scroll rather than run off the
-     bottom on a short viewport */
-  max-width: calc(100vw - 20px);
-  max-height: 62vh;
-  overflow-y: auto;
 }
 .stk-cat-pop .stk-pop-item { font-size: 13px; }
 .stk-cat-pop .stk-pop-check { color: #ff2d55; font-size: 13px; }
@@ -5753,25 +5824,11 @@ button.stk-panel-row, .stk-panel-fav { cursor: pointer; }
 .stk-photo-actions.stk-photo-pick .stk-actionlist { max-height: 42vh; }
 .stk-photo-actions.stk-photo-pick .stk-marker-row { padding: 9px 10px; }
 
-/* ---- the open scrub bar and the caption share the bottom band ---- *
- * The caption block sits 10px off the base of the stage, which is fine for the
- * resting 5px track but not once a drag opens the scrub bar: `.stk-open` makes
- * the track 16px tall inside a 58px band and adds a 22px knob, all bottom
- * anchored, so the bar rose straight through the last caption line (the
- * date • size • resolution line, which also carries the duration). Lift the
- * whole info block while the bar is open — `.stk-info` already transitions
- * `bottom`, so it slides up on grab and settles back when the bar folds away.
- * 52px clears the 22px knob (top edge 881) and the marker label (854-874). */
-/* the JS class is the primary hook; :has() covers any render path that does not
-   set it (older engines without :has just fall through to the class) */
-.stk-info.stk-up,
-.stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 52px; }
-
-/* ...but never while the HUD is idle. A bar left open (or a class left behind by
-   a drag that ended as the chrome folded) held the block 52px up, which is the
-   gap between the scrubber and the username. Idle wins: the name sits on the bar. */
-.stk-hud-hidden .stk-info.stk-up,
-.stk-hud-hidden .stk-stage:has(.stk-timeline.stk-open) .stk-info,
+/* ---- the caption never moves for the scrubber ---- *
+ * It used to lift 42px whenever the bar opened, which left a hole between the
+ * username and the track that read as a layout bug. The band is the gesture
+ * area instead: the text sits still, the dot rides over it, and every tap or
+ * drag in that region is a seek. Do not reintroduce a lift here. */
 .stk-hud-hidden .stk-info { bottom: 10px; }
 
 /* The in-app fullscreen view also works where only native video can go fullscreen. */
@@ -7981,6 +8038,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   border-radius: 18px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, .7);
 }
+/* on a phone it is the whole screen: a scrolling sheet beats a shrunken grid */
 /* On a phone the picker is a bottom sheet, not a full screen: it arrives from
    the bottom edge, it can be dragged back down, and the feed stays visible
    behind it. A full-screen takeover had nothing to pull against, so "get me out
@@ -7993,7 +8051,9 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
     bottom: 0;
     transform: none;
     width: auto;
-    height: auto;
+    /* a definite height, not just max-height: the grid needs a bounded box or
+       the rows squash instead of scrolling (same trap as the desktop one) */
+    height: min(88dvh, 720px);
     max-height: 88dvh;
     margin: 0;
     border: 0;
@@ -8058,43 +8118,36 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
   border-radius: 20px;
   box-shadow: 0 30px 80px rgba(0, 0, 0, .75);
 }
+/* a circle, like every avatar in the app: the face is shown the way it is
+   shown everywhere else, and a round frame crops it the same way a card does */
 .stk-portrait-frame {
-  flex: 0 1 auto;
-  min-height: 0;
-  width: 100%;
+  flex: 0 0 auto;
+  width: min(72vw, 300px, 42vh);
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 14px;
-  background: #000;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, .14);
+  background: #1a1a1a;
 }
 .stk-portrait-frame img {
   display: block;
-  max-width: 100%;
-  max-height: min(62vh, 520px);
-  width: auto;
-  height: auto;
-  object-fit: contain;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.stk-portrait-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 40px 12px;
-  color: rgba(255, 255, 255, .45);
-  font-size: 12.5px;
-}
+.stk-portrait-empty { width: 100%; height: 100%; display: grid; }
 .stk-portrait-initials {
   display: grid;
   place-items: center;
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
+  width: 100%;
+  height: 100%;
   background: #1f1f1f;
-  color: rgba(255, 255, 255, .6);
-  font-size: 34px;
+  color: rgba(255, 255, 255, .55);
+  font-size: clamp(40px, 18vw, 76px);
   font-weight: 700;
+  letter-spacing: .02em;
 }
 .stk-portrait-name {
   max-width: 100%;
@@ -8107,14 +8160,38 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 }
 .stk-portrait-buttons {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
 }
-.stk-portrait-buttons .stk-btn { flex: 1 1 0; min-width: 140px; }
+/* the pair shares one row, equal widths: neither button is the "real" one */
+.stk-portrait-buttons .stk-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* the performer page's own avatar is now a control (it keeps .stk-avatar's
    ring and background; only the UA button chrome is dropped) */
 .stk-avatar-btn { padding: 0; cursor: pointer; -webkit-appearance: none; appearance: none; }
+
+/* Settings → Library: the add-a-path row sits between the library list and
+   the default */
+.stk-addpath {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 12px;
+}
+.stk-addpath .stk-field {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+}
+.stk-addpath .stk-btn { display: inline-flex; align-items: center; gap: 6px; }
 
 .stk-photo-foot { display: flex; align-items: center; gap: 8px; }
 .stk-photo-count { flex: 1 1 auto; font-size: 11.5px; color: rgba(255, 255, 255, .45); }
@@ -8178,8 +8255,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
    rail on the right (mobile keeps its own offsets — this is desktop only) */
 .stk-desktop .stk-info { bottom: 90px; }
 .stk-desktop .stk-rail { bottom: 138px; }
-.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 104px; }
-.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 112px; }
+
 
 /* the 44 px grab band above the bar is air on a phone (the thumb needs it) but
    reads as a hole on desktop, where the deck already owns the bottom. Shorten
@@ -8187,8 +8263,7 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
 .stk-desktop .stk-timeline { height: 28px; bottom: 46px; }
 .stk-desktop .stk-info { bottom: 78px; }
 .stk-desktop .stk-rail { bottom: 126px; }
-.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-info { bottom: 96px; }
-.stk-desktop .stk-stage:has(.stk-timeline.stk-open) .stk-rail { bottom: 104px; }
+
 /* the expanded scrub band still needs its height; it is declared after the
    28 px rule above, which would otherwise win on equal specificity */
 .stk-desktop .stk-timeline.stk-open { height: 58px; }
@@ -8249,11 +8324,15 @@ body.stk-fullscreen-mode .stash-tok.stk-feed-fullscreen {
    top-left, top-right kept free. */
 
 .stk-pair-grid {
+  /* one card per row: a card view is a stack of cards, not a pair of columns.
+     A 16:9 hero stretched to a 1400px window stops reading as a card, so the
+     stack keeps a card-shaped measure and centres itself. */
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
   padding: 10px 12px 24px;
-  max-width: none;
+  max-width: min(100%, 620px);
+  margin-inline: auto;
 }
 
 /* width belongs to the container: a horizontal strip keeps its 148px cards,
@@ -8547,10 +8626,6 @@ body.stk-sfw-body .stk-peek[style*="background-image"] { filter: none; }
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
-/* the app's floating settings gear sits exactly where the performer's options
-   button is: on a performer page the page owns that corner, so the gear stands
-   down and the three dots stay tappable */
-body:has(.stk-xhead) .stk-gear-fab { display: none; }
 .stk-phead-back,
 .stk-phead-more {
   flex: 0 0 38px;
@@ -9406,6 +9481,80 @@ button.stk-row-h.stk-row-h-more { color: #f2f2f2; }
   .stk-tabtools { flex: 0 0 auto; }
 }
 
+/* ---- search shelves -------------------------------------------------------
+   Performers, scenes, studios and movies are browsed sideways, like the rest of
+   the app; the same component feeds the wide search page and the narrow sidebar
+   panel, so the card width is the only thing that changes with `compact`. */
+.stk-sr-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 2px 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.stk-sr-rail::-webkit-scrollbar { display: none; }
+.stk-sr-card {
+  flex: 0 0 auto;
+  width: 104px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.stk-sr-card.stk-sr-wide { width: 168px; }
+.stk-sr-card.stk-sr-poster { width: 104px; }
+.stk-sr-face,
+.stk-sr-shot {
+  display: block;
+  width: 100%;
+  background-color: #1f1f1f;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.stk-sr-face { aspect-ratio: 1 / 1; border-radius: 50%; }
+.stk-sr-face.stk-sr-square { border-radius: 12px; }
+.stk-sr-shot { aspect-ratio: 16 / 9; border-radius: 12px; }
+.stk-sr-shot.stk-sr-cover { aspect-ratio: 2 / 3; }
+.stk-sr-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.stk-sr-meta {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.5);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stk-search-section.stk-compact .stk-sr-card { width: 88px; }
+.stk-search-section.stk-compact .stk-sr-card.stk-sr-wide { width: 150px; }
+.stk-search-section.stk-compact .stk-sr-name { font-size: 12px; }
+
+/* ---- category pill: even gaps edge -> icon/label -> caret -> edge --------
+   The caret is the tab's own control now, so its spacing has to read as one
+   unit: 8px at the left edge, 8px between the label and the caret, 8px from
+   the caret to the right edge. On desktop the label button used to flex to
+   fill the tab, which opened a wide dead gap before the caret; the group
+   centres instead, so the three gaps stay equal at every width. */
+.stk-tabbar .stk-cat { gap: 0; padding: 0; justify-content: center; }
+.stk-tabbar .stk-cat > button:first-child { padding: 8px 8px 7px 8px; flex: 0 0 auto; }
+.stk-tabbar .stk-cat > .stk-caret { padding: 2px 8px 2px 0; margin: 0; }
+.stk-desktop .stk-tabbar .stk-cat > button:first-child { flex: 0 0 auto; }
 
 /* ---- sheets: grab, materials, and the scroll edge -------------------------
    A sheet you can drag needs a handle that says so before the finger arrives,
@@ -9465,7 +9614,6 @@ button.stk-row-h.stk-row-h-more { color: #f2f2f2; }
     font-size: 16px;
   }
 }
-
 
 
 /* ==================================================================

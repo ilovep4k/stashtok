@@ -183,6 +183,8 @@
     keyboard: "M3 7.5h18v9H3zM6 10.5h.01M9 10.5h.01M12 10.5h.01M15 10.5h.01M18 10.5h.01M7 14h10",
     /* two squares: find duplicate images */
     dupe: "M9 9h11v11H9zM5 15V4h11",
+    /* the Stash mark: a faceted gem, the shape its own logo draws */
+    stash: "M12 2.6 21.4 11 12 21.4 2.6 11zM12 2.6v18.8M2.6 11h18.8",
     link: "M10 14l4-4M9.2 11.4 7 13.6a3.6 3.6 0 1 0 5.1 5.1L14.3 16.5M14.8 12.6 17 10.4a3.6 3.6 0 1 0-5.1-5.1L9.7 7.5",
     /* tick: the chosen option in a settings picker */
     check: "M4.5 12.5l5 5 10-11",
@@ -195,7 +197,7 @@
    * stashy's home in one screen: a stats strip and a horizontal row per
    * sort. Rows hide themselves when the instance has nothing to show.   */
 
-  function DashRow({ title, children }) {
+  function DashRow({ title, onOpen, children }) {
     if (!children) return null;
     const items = React.Children.toArray(children).map((child) =>
       child && child.type === SceneCard ? React.cloneElement(child, { compact: true }) : child
@@ -204,7 +206,13 @@
     return h(
       "section",
       { className: "stk-row" },
-      h("h4", { className: "stk-row-h" }, title),
+      /* the row is a taste: its header is the door to the whole shelf */
+      h(
+        "button",
+        { type: "button", className: "stk-row-h" + (onOpen ? " stk-row-h-more" : ""), onClick: onOpen || undefined },
+        h("span", null, title),
+        onOpen ? h("span", { className: "stk-row-all" }, h("span", null, "All"), h(Icon, { name: "chevron", size: 14 })) : null
+      ),
       h("div", { className: "stk-row-track" }, items)
     );
   }
@@ -215,15 +223,28 @@
      already under that name, so repeating it is noise.
      Complications are the marks drawn *inside* the hero, Apple-Watch style, and
      each corner is a list so Settings can reorder or empty them:
-       bottom left  resolution · date · filesize
-       bottom right duration
+       bottom left  resolution · date
+       bottom right duration · filesize
        top left     heart, only when the scene is a favourite
        top right    (none, kept free) */
+  /* The build the browser actually loaded, read from this script's own ?v= —
+     written by hand it drifts, and the first question after "I don't see the
+     change" is always which build is in front of them. Shown in the stats HUD. */
+  const STK_BUILD = (() => {
+    try {
+      const tag = document.querySelector('script[src*="stashTok.js"]');
+      const found = tag && String(tag.src).match(/[?&]v=([^&]+)/);
+      return found ? found[1] : "";
+    } catch (err) {
+      return "";
+    }
+  })();
+
   const CARD_COMPLICATIONS = {
     topLeft: ["heart"],
     topRight: [],
-    bottomLeft: ["resolution", "date", "size"],
-    bottomRight: ["duration"],
+    bottomLeft: ["resolution", "date"],
+    bottomRight: ["duration", "size"],
   };
 
   /* "1920x1080" is a spec sheet; a streaming app says 1080p. Long edge names the
@@ -232,7 +253,16 @@
   function qualityLabel(file) {
     const w = Number(file && file.width) || 0;
     const h = Number(file && file.height) || 0;
-    if (!w || !h) return "";
+    if (!w || !h) {
+      /* no probe-backed dimensions (a file Stash never scanned, or an audio-only
+         row): the name usually still says what it is, which beats a blank corner
+         on a grid that has a badge on every other tile */
+      const named = String((file && file.path) || "").match(/(?:^|[^0-9])(2160|1440|1080|720|540|480|360)p?(?:[^0-9]|$)/i);
+      if (!named) return "";
+      const tier = Number(named[1]);
+      if (tier >= 2160) return "4K";
+      return tier + "p";
+    }
     const ratio = w / h;
     if (ratio > 3.7) return "360°";
     if (Math.abs(ratio - 2) <= 0.08 && w >= 2400) return "VR";
@@ -263,7 +293,7 @@
     const mark = (id) => {
       if (id === "resolution") return qualityLabel(file);
       if (id === "date") return shortDate(scene.date || scene.created_at || "") || shortDate(nameDate);
-      if (id === "size") return file.size ? fmtBytes(file.size) : "";
+      if (id === "size") return sceneBytes(scene) ? fmtSizeShort(sceneBytes(scene)) : "";
       if (id === "duration") return file.duration ? fmtTime(file.duration) : "";
       return "";
     };
@@ -276,6 +306,7 @@
 
     if (compact) {
       const duration = file.duration ? fmtTime(file.duration) : "";
+      const size = sceneBytes(scene) ? fmtSizeShort(sceneBytes(scene)) : "";
       return h(
         "div",
         { className: "stk-card stk-scard stk-scard-compact", "data-scene": scene.id },
@@ -286,7 +317,15 @@
           hearted
             ? h("span", { className: "stk-comp stk-comp-tl" }, h(Icon, { name: "heart", size: 12, filled: true }))
             : null,
-          duration ? h("span", { className: "stk-comp stk-comp-br" }, duration) : null
+          /* the grid tile carries the same pair as the card: runtime, then size */
+          duration || size
+            ? h(
+                "span",
+                { className: "stk-comp-group stk-comp-br" },
+                duration ? h("span", { key: "d", className: "stk-comp" }, duration) : null,
+                size ? h("span", { key: "s", className: "stk-comp" }, size) : null
+              )
+            : null
         ),
         h(
           "div",
@@ -348,37 +387,35 @@
     );
   }
 
-  function PerformerCard({ performer, onOpen, onFixImage }) {
+  function PerformerCard({ performer, onOpen, onPhoto }) {
     const hasImage = hasRealPhoto(performer);
+    /* The picture and the name are two doors now, not one. Tapping the portrait
+       opens it big -- the only place a photo can be changed -- and tapping the
+       name still walks into the performer's page. The little photo badge that
+       used to float on the corner is gone: on a phone it was always drawn, and
+       it sat on top of the one thing it was about. */
     return h(
       "div",
-      { className: "stk-card-wrap" },
+      { className: "stk-card stk-card-person" },
       h(
         "button",
-        { className: "stk-card stk-card-person", onClick: () => onOpen(performer) },
-        h("span", { className: "stk-card-img stk-card-round" }, h(Thumb, { src: rel(performer.image_path) })),
+        {
+          type: "button",
+          className: "stk-card-photo",
+          title: "Photo",
+          "aria-label": "Photo of " + performer.name,
+          onClick: () => (onPhoto ? onPhoto(performer) : onOpen(performer)),
+        },
+        hasImage
+          ? h("span", { className: "stk-card-img stk-card-round" }, h(Thumb, { src: rel(performer.image_path) }))
+          : h("span", { className: "stk-card-img stk-card-round stk-card-initials" }, h("span", null, initials(performer.name)))
+      ),
+      h(
+        "button",
+        { type: "button", className: "stk-card-body", onClick: () => onOpen(performer) },
         h("span", { className: "stk-card-title" }, performer.name),
         h("span", { className: "stk-card-sub" }, fmtCount(performer.scene_count) + " scenes")
-      ),
-      /* a performer with no picture gets a little photo button on hover: the
-         library is full of them and the only way to fix one was to leave the
-         app for Stash's edit form */
-      !hasImage &&
-        onFixImage &&
-        h(
-          "button",
-          {
-            type: "button",
-            className: "stk-card-fix",
-            title: "Choose a photo",
-            "aria-label": "Choose a photo for " + performer.name,
-            onClick: (event) => {
-              event.stopPropagation();
-              onFixImage(performer);
-            },
-          },
-          h(Icon, { name: "image", size: 14 })
-        )
+      )
     );
   }
 
@@ -462,7 +499,10 @@
           h("h4", null, "Crop portrait"),
           h(
             "div",
-            { className: "stk-crop-box", style: { width: box, height: box }, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
+            /* round, because that is how Stash draws a performer portrait in every
+               list and header — a square preview promised a framing the app never
+               shows. The exported file stays square; only the preview is clipped. */
+            { className: "stk-crop-box stk-crop-round", style: { width: box, height: box }, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
             h("img", {
               ref: imgRef,
               src,
@@ -928,6 +968,13 @@
     if (markers.length) return Number(markers[Math.floor(Math.random() * markers.length)].seconds) || 0;
     /* a clip too short to have an "entry point" always starts at zero */
     if (duration < 15) return 0;
+    /* A 4K original at ~28 Mbps has no cheap seek: opening 20-80 % into a
+       44-minute file is a cold keyframe hunt over the LAN, and the first frame
+       took a second or more to arrive while the feed sat on a black stage.
+       Heavy files open at 0, which is always a keyframe, and the clip rolls
+       immediately; the mid-clip start stays for everything the network can
+       seek cheaply. */
+    if ((Number(file.height) || 0) >= 2000 || (Number(file.bit_rate) || 0) > 20000000) return 0;
     /* Continuous, not a handful of fixed offsets: pick a real number inside the
        band, so 23.4 % and 61.7 % are both possible and eight clips in a row do
        not land on the same two percentages. */
@@ -994,6 +1041,33 @@
       }
     }
     return String(n);
+  }
+
+  /** Everything a scene occupies on disk. A scene can hold more than one file —
+   *  the same clip filed twice is two files on two paths — and Stash's `filesize`
+   *  sort totals them, so the pill has to total them too or the list reads as
+   *  broken whenever a duplicate is on screen. */
+  function sceneBytes(scene) {
+    const files = (scene && scene.files) || [];
+    let total = 0;
+    for (let i = 0; i < files.length; i += 1) total += Number(files[i] && files[i].size) || 0;
+    return total;
+  }
+
+  /** The card pill beside the runtime: "999 kb", "55 mb", "1 gb", "1.5 gb",
+   *  "10.5 gb". Below a gigabyte the number is whole — nobody reading a corner
+   *  badge cares that a file is 55.3 MB — and above it one decimal is kept
+   *  because 10.5 and 10.9 GB are a real difference in what you are downloading.
+   *  A trailing ".0" is dropped so a clean 2 GB file reads "2 gb". */
+  function fmtSizeShort(bytes) {
+    const n = Number(bytes) || 0;
+    if (!n) return "";
+    if (n >= 1073741824) {
+      const gb = Math.round((n / 1073741824) * 10) / 10;
+      return `${Number.isInteger(gb) ? gb.toFixed(0) : gb.toFixed(1)} gb`;
+    }
+    if (n >= 1048576) return `${Math.round(n / 1048576)} mb`;
+    return `${Math.max(1, Math.round(n / 1024))} kb`;
   }
 
   function fmtBytes(bytes) {
@@ -1263,8 +1337,15 @@
       ? `tags: { value: [${hideIds.map((id) => `"${id}"`).join(",")}], modifier: EXCLUDES }`
       : "";
     const andClauses = [excl, genderClause, hideClause].filter(Boolean);
-    if (andClauses.length === 1) parts.push(andClauses[0]);
-    else if (andClauses.length > 1) parts.push(`AND: { ${andClauses.join(", ")} }`);
+    /* a scene_filter may name `tags` only once. The hidden-tag clause is itself a
+       `tags` criterion, so a feed that also asks for tags (opening a tag page and
+       pressing Play) used to emit two top-level `tags` keys and Stash answered
+       "There can be only one input field named tags" instead of a feed. Nested
+       under AND it is a different position and Stash accepts both clauses. */
+    const nestAnd = andClauses.length > 1 ||
+      (andClauses.length === 1 && andClauses[0] === hideClause && tagSelEarly.tags.length > 0);
+    if (andClauses.length === 1 && !nestAnd) parts.push(andClauses[0]);
+    else if (andClauses.length) parts.push(`AND: { ${andClauses.join(", ")} }`);
     const scope = effectivePerformers(spec, cfg);
     if (type !== "performer" && scope.mode !== "all") {
       const ids = scope.mode === "favorites" ? (FAV_PERFORMER_IDS || []) : (scope.ids || []);
@@ -1885,7 +1966,7 @@
     const clean = String(path || "").replace(/^\/+/, "");
     const next = clean ? "#/" + clean : "#/";
     if (window.location.hash === next) return;
-    if (replace) window.history.replaceState({}, "", baseRoot() + next);
+    if (replace) window.history.replaceState({}, "", baseRoot().replace(/\/+$/, "") + "/" + window.location.search + next);
     else {
       NAV_DEPTH += 1;
       SELF_NAV += 1;
@@ -2499,8 +2580,15 @@
 
   function pluginSettingsFrom(settings) {
     const plugins = (settings && settings.plugins) || {};
-    /* the old id is read too, so a config saved before the rename survives */
-    return plugins[PLUGIN_ID] || plugins.stashTok || plugins.StashTok || {};
+    /* the old id is read too, so a config saved before the rename survives —
+       and it is merged UNDER the current map, because the rename left older
+       keys (customize, setupDone) on one map and newer ones on the other */
+    return Object.assign(
+      {},
+      plugins.stashTok || {},
+      plugins.StashTok || {},
+      plugins[PLUGIN_ID] || {}
+    );
   }
 
   function readConfig(settings) {
@@ -2545,6 +2633,17 @@
       })(),
       /* written by the setup wizard: this *server* has been configured */
       setupDone: raw.setupDone === true,
+      /* how the folders on disk are named — a property of the library, not of
+         the device looking at it, so it lives on the server with the rest */
+      folderEntity: ["studio", "studio-performer", "movie", "container"].indexOf(raw.folderEntity) >= 0 ? raw.folderEntity : "performer",
+      folderModes: (() => {
+        const value = raw.folderModes;
+        if (value && typeof value === "object") return value;
+        if (typeof value === "string" && value.trim()) {
+          try { return JSON.parse(value) || {}; } catch (e) { return {}; }
+        }
+        return {};
+      })(),
       /* any key at all means somebody has been here before: an upgraded
          installation must not be handed the first-run wizard */
       serverConfigured: Object.keys(raw || {}).length > 0,
@@ -2654,6 +2753,324 @@
     anchor.click();
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /* ---- stats for nerds ----------------------------------------------------
+     ?stats=1 puts the numbers behind "that clip is not smooth" on the screen,
+     over the playing video, because the device that stutters is not the machine
+     that can be inspected. Three counts, never one:
+
+       presented — requestVideoFrameCallback metadata.presentedFrames delta:
+                   frames the compositor actually put on screen;
+       decoded   — getVideoPlaybackQuality().totalVideoFrames delta;
+       dropped   — droppedVideoFrames delta (cumulative in brackets).
+
+     presented short of the file's own rate while `dropped` stays flat means the
+     page is the wall (rAF gaps, long tasks, a blur re-evaluated over a live
+     frame). presented and decoded falling together means the decoder or the
+     network is. The layer line reports the two CSS properties that take a
+     <video> off the browser's zero-copy overlay path, so a promoted element is
+     read rather than guessed at. */
+
+  const NERDS_FLAGS = (() => {
+    let q = "";
+    try { q = window.location.search || ""; } catch (e) { q = ""; }
+    const KEY = "stashTok.nerds.v1";
+    const flags = {
+      on: /(^|[?&])(stats|nerds)=1/.test(q),
+      noHint: /(^|[?&])nohint=1/.test(q),
+      noBlur: /(^|[?&])nobackdrop=1/.test(q),
+      solo: /(^|[?&])solo=1/.test(q),
+      /* A/B for the one thing a <video> cannot tell you: how much of each
+         second goes into re-rendering the feed. With it on, the playhead is
+         painted straight to the DOM and the stage is not re-rendered at all. */
+      noRender: /(^|[?&])norender=1/.test(q),
+      /* strip the stage down to the clip and the HUD: no blurred backdrop, no
+         scan gradient, no chrome over the picture. The closest this page gets
+         to a bare <video>, for bisecting a compositing cost. */
+      plain: /(^|[?&])plain=1/.test(q),
+      /* the whole framing/zoom apparatus off: no scale transform is ever written
+         to the <video>, no pinch, no crop step. The clip plays in the viewport
+         exactly as the file is, which is what Stash's own player does. */
+      noZoom: /(^|[?&])(nozoom|flatz)=1/.test(q),
+      /* the two full-stage layers that sit under and over the picture: the
+         blurred screenshot and the scan gradient */
+      noScrim: /(^|[?&])(noscrim|nobg)=1/.test(q),
+      /* everything that floats over the clip: chips, rail, caption, bar */
+      noChrome: /(^|[?&])nochrome=1/.test(q),
+      /* the old full-stage gradients back, for comparing against the lean band */
+      scrim: /(^|[?&])scrim=1/.test(q),
+      /* keep the chrome pinned up on desktop instead of fading it while a clip plays */
+      alwaysChrome: /(^|[?&])(alwayschrome|achrome)=1/.test(q),
+      /* preload every mounted neighbour instead of only the playing one */
+      preloadAll: /(^|[?&])preloadall=1/.test(q),
+      /* auto-hide the chrome on desktop while a clip plays — the phone's behaviour,
+         which is what keeps the stage clear enough for a video layer */
+      focus: /(^|[?&])focus=1/.test(q),
+      /* POST each sample back to the page's own origin, so a browser that
+         cannot be driven by a test harness still reports its numbers */
+      beacon: /(^|[?&])beacon=1/.test(q),
+    };
+    /* The app's own navigation writes `#/…` with replaceState and the address
+       loses its query string on the first tap, so the flags are remembered for
+       the tab. Open the page once with the flag and it stays on across routes
+       until ?stats=0 clears it or the tab closes. */
+    try {
+      let saved = null;
+      try { saved = JSON.parse(window.sessionStorage.getItem(KEY) || "null"); } catch (e) { saved = null; }
+      const asked = /(^|[?&])(stats|nerds|nohint|nobackdrop|solo|norender)=/.test(q);
+      if (asked) {
+        window.sessionStorage.setItem(KEY, JSON.stringify(flags));
+      } else if (saved && saved.on) {
+        Object.assign(flags, saved);
+      }
+      if (/(^|[?&])(stats|nerds)=0/.test(q)) {
+        flags.on = false;
+        try { window.sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+      }
+    } catch (err) { /* no storage: the query string alone decides */ }
+    return flags;
+  })();
+
+  /* commit cost of the feed tree, from React's own profiler, so "the page costs
+     more than the decoder" is a number rather than a theory */
+  const STK_RENDERS = { ms: 0, count: 0, worst: 0, at: [] };
+
+  const NERDS_LOG = [];
+  const NERDS_LOG_MAX = 120;
+
+  function nerdsPct(list, p) {
+    if (!list.length) return 0;
+    const sorted = list.slice().sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+  }
+
+  function StatsForNerds({ sceneKey, label, meta }) {
+    const boxRef = useRef(null);
+    const [hidden, setHidden] = useState(false);
+    const lastSample = useRef(null);
+    const trail = useRef([]);
+
+    useEffect(() => {
+      if (hidden) return undefined;
+      let dead = false;
+      let raf = 0;
+      let last = performance.now();
+      const gaps = [];
+      let longCount = 0;
+      let longMax = 0;
+      let observer = null;
+      try {
+        if (typeof PerformanceObserver === "function") {
+          observer = new PerformanceObserver((list) => {
+            for (const entry of list.getEntries()) {
+              longCount += 1;
+              if (entry.duration > longMax) longMax = entry.duration;
+            }
+          });
+          observer.observe({ entryTypes: ["longtask"] });
+        }
+      } catch (err) {
+        observer = null;
+      }
+
+      /* presented frames, counted by the browser's own callback. Any element
+         swap restarts the counter, so the baseline resets with it. */
+      let tracked = null;
+      let presentedBase = 0;
+      const track = (video) => {
+        if (!video || video === tracked) return;
+        tracked = video;
+        presentedBase = 0;
+        if (typeof video.requestVideoFrameCallback !== "function") return;
+        const step = () => {
+          presentedBase += 1;
+          if (!dead && video === tracked) video.requestVideoFrameCallback(step);
+        };
+        video.requestVideoFrameCallback(step);
+      };
+
+      const frame = (t) => {
+        if (dead) return;
+        const dt = t - last;
+        last = t;
+        if (dt > 0 && dt < 4000) {
+          gaps.push(dt);
+          if (gaps.length > 240) gaps.shift();
+        }
+        raf = window.requestAnimationFrame(frame);
+      };
+      raf = window.requestAnimationFrame(frame);
+
+      let prev = null;
+      let prevRenders = STK_RENDERS.count;
+      let blurCount = -1;
+      const sample = () => {
+        if (dead) return;
+        const video = document.querySelector(".stk-video.stk-active");
+        track(video);
+        const quality = video && video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+        const frames = quality ? quality.totalVideoFrames : null;
+        const dropped = quality ? quality.droppedVideoFrames : null;
+        const now = performance.now();
+
+        let row = {
+          at: Date.now(),
+          scene: label || "",
+          clock: video ? Number(video.currentTime) : null,
+          rate: video && video.playbackRate ? video.playbackRate : 1,
+          ready: video ? video.readyState : 0,
+          size: video ? video.videoWidth + "x" + video.videoHeight : "",
+          presented: 0, decoded: 0, dropped: 0, droppedTotal: dropped,
+          rafP50: 0, rafP99: 0, rafMax: 0, long: 0, longMax: 0,
+          willChange: "", transform: "", blur: 0,
+        };
+        if (prev && now > prev.at && frames != null) {
+          const seconds = (now - prev.at) / 1000;
+          row.presented = Math.round(((presentedBase - prev.presentedBase) / seconds) * 10) / 10;
+          row.decoded = Math.round(((frames - prev.frames) / seconds) * 10) / 10;
+          row.dropped = Math.max(0, dropped - prev.dropped);
+        }
+        row.rafP50 = Math.round(nerdsPct(gaps, 0.5) * 10) / 10;
+        row.rafP99 = Math.round(nerdsPct(gaps, 0.99) * 10) / 10;
+        row.rafMax = Math.round(nerdsPct(gaps, 1) * 10) / 10;
+        row.jank = gaps.filter((g) => g > 50).length;
+        row.long = longCount;
+        row.longMax = Math.round(longMax);
+        if (video && window.getComputedStyle) {
+          const style = window.getComputedStyle(video);
+          row.willChange = style.willChange || "auto";
+          row.transform = style.transform === "none" ? "none" : "yes";
+        }
+        if (blurCount < 0 && video && video.parentElement) {
+          /* measured every so often, not every second: computed styles on the
+             whole stage subtree are not free and this only changes on a mount */
+          blurCount = 0;
+          const nodes = video.parentElement.querySelectorAll("*");
+          for (let i = 0; i < nodes.length && i < 200; i += 1) {
+            const s = window.getComputedStyle(nodes[i]);
+            if ((s.backdropFilter && s.backdropFilter !== "none") ||
+                (s.webkitBackdropFilter && s.webkitBackdropFilter !== "none")) blurCount += 1;
+          }
+        }
+        row.blur = blurCount;
+        row.renders = Math.max(0, STK_RENDERS.count - prevRenders);
+        prevRenders = STK_RENDERS.count;
+        row.mode = NERDS_FLAGS.noRender ? "norender" : "react";
+
+        prev = { at: now, presentedBase, frames, dropped };
+        lastSample.current = row;
+        trail.current.push(row);
+        if (trail.current.length > 60) trail.current.shift();
+        if (NERDS_FLAGS.beacon) {
+          try {
+            const body = JSON.stringify(row);
+            if (navigator.sendBeacon) navigator.sendBeacon("/__stk_beacon", body);
+          } catch (err) { /* a lost sample is not worth a crash */ }
+        }
+
+        if (boxRef.current) {
+          boxRef.current.textContent =
+            (STK_BUILD ? "build " + STK_BUILD + "\n" : "") +
+            label + (meta ? "  " + meta : "") + "\n" +
+            "presented " + row.presented + "  decoded " + row.decoded +
+              "  dropped " + row.dropped + " (" + (row.droppedTotal == null ? "?" : row.droppedTotal) + ")\n" +
+            "clock " + (row.clock == null ? "?" : row.clock.toFixed(1) + "s") + " x" + row.rate +
+              "  ready " + row.ready + "  " + row.size + "\n" +
+            "rAF " + row.rafP50 + "/" + row.rafP99 + "/" + row.rafMax + " ms" +
+              "  jank " + row.jank + "/" + gaps.length +
+              "  long " + row.long + " max " + row.longMax + "ms\n" +
+            "renders " + row.renders + "/s (" + row.mode + ")" +
+              "  will-change:" + row.willChange + " transform:" + row.transform +
+              " blur:" + row.blur;
+        }
+      };
+
+      const timer = window.setInterval(sample, 1000);
+      sample();
+
+      return () => {
+        dead = true;
+        window.clearInterval(timer);
+        window.cancelAnimationFrame(raf);
+        if (observer) { try { observer.disconnect(); } catch (err) { /* ignore */ } }
+      };
+    }, [hidden, sceneKey, label, meta]);
+
+    if (!NERDS_FLAGS.on) return null;
+    if (hidden) {
+      return h("button", {
+        type: "button",
+        className: "stk-nerds-show",
+        onClick: () => { setHidden(false); },
+      }, "stats");
+    }
+
+    const copy = () => {
+      const payload = JSON.stringify({
+        version: 1,
+        scene: label || "",
+        meta: meta || "",
+        userAgent: navigator.userAgent,
+        viewport: window.innerWidth + "x" + window.innerHeight + " dpr " + (window.devicePixelRatio || 1),
+        url: window.location.href,
+        last: lastSample.current,
+        history: trail.current,
+      }, null, 2);
+      NERDS_LOG.unshift(payload);
+      if (NERDS_LOG.length > NERDS_LOG_MAX) NERDS_LOG.pop();
+      try { window.__stkNerds = NERDS_LOG; } catch (err) { /* ignore */ }
+
+      /* A file, not a clipboard. Over plain http:// on the LAN there is no
+         navigator.clipboard, and even where there is, a long report arrives as
+         a wall of raw text in a chat window; a .json lands as an attachment
+         that can be dropped straight back in. */
+      const id = (label || "scene").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
+      const name = "stashtok-stats-" + id + "-" + Date.now() + ".json";
+      try {
+        const url = URL.createObjectURL(new Blob([payload], { type: "application/json" }));
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = name;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+        if (boxRef.current) {
+          boxRef.current.classList.add("stk-nerds-copied");
+          const panel = boxRef.current.parentNode;
+          const btn = panel && panel.querySelector(".stk-nerds-btn");
+          if (btn) btn.textContent = "Saved";
+        }
+      } catch (err) {
+        /* a browser that refuses the download still gets the report on screen,
+           selectable by hand */
+        const area = document.createElement("textarea");
+        area.className = "stk-nerds-report";
+        area.value = payload;
+        area.readOnly = true;
+        const panel = boxRef.current && boxRef.current.parentNode;
+        if (panel) {
+          const old = panel.querySelector(".stk-nerds-report");
+          if (old) old.remove();
+          panel.appendChild(area);
+          area.focus();
+          area.select();
+        }
+      }
+    };
+
+    return h(
+      "div",
+      { className: "stk-nerds" },
+      h("pre", { className: "stk-nerds-box", ref: boxRef }, "collecting…"),
+      h(
+        "div",
+        { className: "stk-nerds-acts" },
+        h("button", { type: "button", className: "stk-nerds-btn", onClick: copy }, "Download"),
+        h("button", { type: "button", className: "stk-nerds-btn", onClick: () => setHidden(true) }, "Hide")
+      )
+    );
   }
 
   const RESUME_KEY = "stashTok.resume.v1";
@@ -3228,7 +3645,7 @@ void main() {
      actually visible is lost. */
   const VR_PHONE_MAX_W = 2048;
 
-  function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource }) {
+  function VrCanvas({ videoRef, layout, sceneKey, previewUrl, onTap, onSource, onPoke, hudHidden, onStep }) {
     const canvasRef = useRef(null);
     /* non-empty when the GL path could not run: shown in place of the canvas so a
        broken viewer says why instead of presenting a white rectangle */
@@ -3242,6 +3659,18 @@ void main() {
     tapRef.current = onTap;
     const srcRef = useRef(onSource);
     srcRef.current = onSource;
+    /* the canvas swallows every pointer event (it has to: the feed treats a drag
+       as "next clip"), so the stage never hears the tap that is supposed to bring
+       the chrome back. It asks the parent directly instead, and remembers whether
+       the chrome was hidden when the finger went down, so that tap restores the
+       buttons rather than also pausing the clip. */
+    const pokeRef = useRef(onPoke);
+    pokeRef.current = onPoke;
+    const hudHiddenRef = useRef(hudHidden);
+    hudHiddenRef.current = hudHidden;
+    const tappedHidden = useRef(false);
+    const stepRef = useRef(onStep);
+    stepRef.current = onStep;
     const viewRef = useRef({ yaw: 0, pitch: 0, fov: 1.75 });
     const touchRef = useRef({ points: new Map(), moved: 0, lastDist: 0, started: 0 });
 
@@ -3376,6 +3805,7 @@ void main() {
          small preview mid-playback. The preview is only for a master that never
          decodes at all, and only after a grace period. */
       let masterSeen = false;
+      let lastKick = 0;
       const opened = Date.now();
       const pickSource = () => {
         const master = videoRef.current;
@@ -3385,13 +3815,119 @@ void main() {
         }
         if (master && master.error && usable(fallback)) return fallback;
         if (masterSeen) return master;
+        /* A master only decodes while it is actually playing. If it lost the
+           autoplay race (or was paused before the switch) it sits at readyState
+           0 forever, the preview stays on screen and the clip never takes over -
+           the "has a preview, never switches" report. Nudge it while a stand-in
+           is on screen, at most once a second. */
+        if (
+          master && !master.error && fallback && !fallback.paused &&
+          usable(fallback) && Date.now() - lastKick > 1200
+        ) {
+          lastKick = Date.now();
+          const p = master.play();
+          if (p && p.catch) p.catch(() => {});
+        }
         if (usable(fallback) && Date.now() - opened > 2500) return fallback;
         return null;
       };
 
+      /* ?vrdebug=1 puts the numbers behind "not smooth" on the screen: which
+         source is feeding the texture, how big the texture and the render buffer
+         are, how long the upload costs and how many decoded frames a second the
+         device is actually giving us. Reading them off the phone beats guessing
+         whether decode, upload or the fragment shader is the wall. */
+      const DEBUG = (() => {
+        try { return /(^|[?&])vrdebug=1/.test(window.location.search); } catch (e) { return false; }
+      })();
+      /* ?vrdirect=1 forces the GPU-to-GPU copy even when the frame is wider than
+         the texture we wanted. On iOS the alternative (drawImage into a canvas,
+         then upload that) is a full 8K readback every frame - roughly 33 MB off
+         the GPU at 30 fps - so the direct path may well be the cheap one there,
+         if WebKit really zero-copies a video into a texture. One HUD reading
+         answers it; a browser that refuses the source demotes itself. */
+      const FORCE_DIRECT = (() => {
+        try { return /(^|[?&])vrdirect=1/.test(window.location.search); } catch (e) { return false; }
+      })();
+      /* ?vrtex=1024 overrides the texture width, so a device can be measured at
+         several sizes without a rebuild. The upload target is what changes here,
+         not the frame that is read out of the decoder, which is why a smaller
+         target is not expected to save much - that is exactly the thing worth
+         measuring rather than arguing about. */
+      const TEX_OVERRIDE = (() => {
+        try {
+          const m = /(^|[?&])vrtex=(\d+)/.exec(window.location.search);
+          return m ? Math.max(256, Math.min(8192, Number(m[2]))) : 0;
+        } catch (e) { return 0; }
+      })();
+      /* a tiny read-only hook so a gesture can be exercised without scraping
+         the HUD; only present with ?vrdebug=1 */
+      if (DEBUG) window.__vr = () => ({ fov: viewRef.current.fov, yaw: viewRef.current.yaw, pitch: viewRef.current.pitch });
+      let hud = null;
+      const hudInfo = { kind: "", vw: 0, vh: 0, texW: 0, texH: 0, direct: true, up: 0, decoded: 0, since: 0 };
+      const hudTick = () => {
+        if (!hud) return;
+        const el = performance.now() - hudInfo.since;
+        if (el < 500) return;
+        let buf = "-";
+        try {
+          const el2 = videoRef.current;
+          if (el2 && el2.buffered && el2.buffered.length) {
+            buf = (el2.buffered.end(el2.buffered.length - 1) - el2.currentTime).toFixed(1) + " s";
+          }
+        } catch (e) { /* ignore */ }
+        hud.textContent =
+          hudInfo.kind + " " + hudInfo.vw + "x" + hudInfo.vh + " -> " + hudInfo.texW + "x" + hudInfo.texH +
+          (hudInfo.direct ? " direct" : " via canvas") + "\n" +
+          "render " + canvas.width + "x" + canvas.height + " @dpr " + dprNow.toFixed(2) +
+          (TEX_OVERRIDE ? " tex=" + TEX_OVERRIDE : "") + "\n" +
+          "decoded " + (hudInfo.decoded * 1000 / el).toFixed(1) + " fps\n" +
+          (presentedTotal ? "presented " + ((presentedTotal - presentedShown) * 1000 / el).toFixed(1) + " fps\n" : "") +
+          "copy+paint " + hudInfo.up.toFixed(1) + " ms" + (DEBUG ? " (synced)" : "") + "\n" +
+          "master rs" + ((videoRef.current || {}).readyState) + (((videoRef.current || {}).error) ? " ERR" + videoRef.current.error.code : "") +
+            (((videoRef.current || {}).paused) ? " paused" : " playing") + "\n" +
+          "fov " + (viewRef.current.fov * 180 / Math.PI).toFixed(0) + "\u00b0 yaw " +
+            (((viewRef.current.yaw * 180 / Math.PI) % 360 + 360) % 360).toFixed(0) + "\u00b0\n" +
+          "buffered " + buf;
+        hudInfo.decoded = 0;
+        presentedShown = presentedTotal;
+        hudInfo.since = performance.now();
+      };
+      let dprNow = 1;
+      const dbgPx = DEBUG ? new Uint8Array(4) : null;
+      /* What the media pipeline itself thinks it did. `decoded` above only
+         says the clock moved; requestVideoFrameCallback counts frames the
+         compositor actually presented, which is the number a stutter is
+         measured in - and the gap between the two is the decoder's own drop. */
+      let presentedTotal = 0;
+      let presentedShown = 0;
+      /* rVFC firing is the only trustworthy "a new frame reached the page"
+         signal Safari gives us; currentTime is a clock and runs ahead of the
+         decoder (the research note's finding B). This counter drives uploads. */
+      let frameSeq = 0;
+      let lastSeq = -1;
+      const trackVideo = (el) => {
+        if (!el || typeof el.requestVideoFrameCallback !== "function" || el.__stkTracked) return;
+        el.__stkTracked = true;
+        const tick = (now, meta) => {
+          presentedTotal = (meta && meta.presentedFrames) || (presentedTotal + 1);
+          frameSeq += 1;
+          el.requestVideoFrameCallback(tick);
+        };
+        el.requestVideoFrameCallback(tick);
+      };
+      if (DEBUG) {
+        hud = document.createElement("div");
+        hud.style.cssText = "position:absolute;left:0;top:0;z-index:2147483000;padding:4px 6px;" +
+          "font:11px/1.35 ui-monospace,SFMono-Regular,monospace;color:#7f7;background:rgba(0,0,0,.75);" +
+          "white-space:pre;pointer-events:none;border-radius:0 0 6px 0;max-width:100%";
+        hudInfo.since = performance.now();
+        if (canvas.parentNode) canvas.parentNode.appendChild(hud);
+      }
       let last = 0;
       let lastFrame = -1;
       let lastKind = "";
+      let upStart = 0;
       const frame = (now) => {
         if (now - last < 16) return;
         last = now;
@@ -3399,7 +3935,13 @@ void main() {
            canvas a third of the screen's resolution and the browser upscaled it,
            which is half of why the image looked aliased before the shader even
            ran. Bounded so a huge desktop pane cannot allocate an absurd buffer. */
-        let dpr = Math.min(3, window.devicePixelRatio || 1);
+        /* A phone's shader is the expensive part, not the video: this fragment
+           shader runs atan/asin/sqrt per output pixel, and at dpr 3 a full-screen
+           portrait canvas is ~3 MP of that sixty times a second, which an iPhone
+           GPU will not hold (the ready-made web players cap at 2 for the same
+           reason). 2x of the CSS size is still more pixels than the panel has. */
+        const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+        let dpr = Math.min(coarse ? 2 : 3, window.devicePixelRatio || 1);
         const cssW = canvas.clientWidth || 640;
         const cssH = canvas.clientHeight || 360;
         /* 8 MP: covers a tablet at dpr 2 (5.6 MP) without letting a huge desktop
@@ -3412,6 +3954,7 @@ void main() {
           canvas.width = w;
           canvas.height = h;
         }
+        dprNow = dpr;
         const source = pickSource();
         if (!source) return;
         const kind = source === fallback ? "preview" : "master";
@@ -3435,13 +3978,26 @@ void main() {
           gl.uniform1f(u.aspect, canvas.width / canvas.height);
           gl.uniform1i(u.kind, layout === "equirect" ? 1 : 0);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          /* The upload above only *queues* GPU work, so timing it measures
+             nothing (the research note's point about the 0.2 ms reading).
+             With ?vrdebug=1 a 1-pixel readPixels forces the GPU to finish, so
+             the number becomes real cost - at the price of stalling the
+             pipeline, which is why it is debug only. */
+          if (DEBUG) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dbgPx);
         };
+        trackVideo(source);
         /* a 30fps source does not need 60 uploads a second: the texture is only
-           re-uploaded when a new frame has actually been decoded */
-        if (source.currentTime === lastFrame) {
+           re-uploaded when a new frame has actually been decoded. Where rVFC is
+           available it decides that, not the clock. */
+        const fresh = typeof source.requestVideoFrameCallback === "function"
+          ? frameSeq !== lastSeq
+          : source.currentTime !== lastFrame;
+        if (!fresh) {
           paint();
+          hudTick();
           return;
         }
+        lastSeq = frameSeq;
         lastFrame = source.currentTime;
         const vw = source.videoWidth || 1920;
         const vh = source.videoHeight || 960;
@@ -3452,8 +4008,8 @@ void main() {
            by what this GPU will hold. */
         let wanted = Math.max(720, Math.min(maxTex, Math.round(w * 1.15 * 3)));
         /* a phone gets 2K and no more: see VR_PHONE_MAX_W */
-        const phone = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
-        if (phone) wanted = Math.min(wanted, VR_PHONE_MAX_W);
+        if (coarse) wanted = Math.min(wanted, VR_PHONE_MAX_W);
+        if (TEX_OVERRIDE) wanted = TEX_OVERRIDE;
         const texW = Math.min(vw, wanted);
         const texH = Math.max(2, Math.round((texW * vh) / Math.max(1, vw)));
         const master = videoRef.current;
@@ -3462,8 +4018,10 @@ void main() {
           const want = master.currentTime % fallback.duration;
           if (Math.abs(fallback.currentTime - want) > 1.5) fallback.currentTime = want;
         }
+        upStart = performance.now();
         gl.bindTexture(gl.TEXTURE_2D, tex);
-        if (vw <= wanted && direct) {
+        let usedDirect = false;
+        if (direct && vw <= maxTex) {
           /* Nothing to resize, so hand the decoded frame to the GPU directly: one
              GPU-to-GPU copy and no CPU scaling at all. This is the cheap path and
              it is only taken when the frame already fits the texture we want -
@@ -3474,6 +4032,7 @@ void main() {
           try {
             gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
             if (gl.getError() !== gl.NO_ERROR) throw new Error("video texture refused");
+            usedDirect = true;
           } catch (err) {
             direct = false;
             uploadScaled(texW, texH);
@@ -3482,6 +4041,18 @@ void main() {
           uploadScaled(texW, texH);
         }
         paint();
+        if (DEBUG) {
+          /* smoothed: one slow frame is not a signal, a steady 40 ms is */
+          const up = performance.now() - upStart;
+          hudInfo.up = hudInfo.up ? hudInfo.up * 0.85 + up * 0.15 : up;
+          hudInfo.kind = kind;
+          hudInfo.vw = vw; hudInfo.vh = vh; hudInfo.texW = texW; hudInfo.texH = texH;
+          /* the branch that actually ran, not whether direct is still allowed */
+          hudInfo.direct = usedDirect;
+          hudInfo.decoded += 1;
+          trackVideo(source);
+          hudTick();
+        }
 
         function uploadScaled(width, height) {
           if (scratch.width !== width || scratch.height !== height) {
@@ -3526,6 +4097,58 @@ void main() {
       let moved = 0;
       let started = 0;
       let lastDist = 0;
+      /* double tap, then keep the finger down: vertical drag = zoom, horizontal
+         = pan, the way a maps app works. A single drag stays a plain pan. */
+      let lastDownAt = 0;
+      let zoomHold = false;
+      /* A swipe has to live on the canvas now that the band is gone, and "swipe
+         up" must not fight "pan". The view's own state decides: once you have
+         moved or zoomed the view you are looking around, so a swipe pans and the
+         feed only advances on a *second* flick in the thumb area. Back at the
+         default view you are browsing, so a flick advances immediately. */
+      let startY = 0;
+      let totalDy = 0;
+      let totalDx = 0;
+      let startedAt = 0;
+      let lastFlickAt = 0;
+      /* Engagement is read when the finger goes down, not when it lifts: the
+         drag has already panned by then, and the pan it just performed must not
+         count as proof that the user was already looking around. */
+      let engagedAtDown = false;
+      let lastTapUpAt = 0;
+      /* a quick first tap toggles playback; a second quick tap means "reset the
+         view", and that toggle is undone so reset does not also pause */
+      let firstTapToggled = false;
+      /* the cue rules the user asked for: pan once per clip, zoom once per
+         gesture, and one bubble when the view is reset */
+      let panCued = false;
+      let zoomCued = false;
+      /* A gesture should say what it did, the way the seek flash does on a 2D
+         clip: a small bubble at the finger that fades and scales away in a
+         second. One per gesture per kind, so a pan does not strobe. */
+      let cue = null;
+      let cueKind = "";
+      let cueAt = 0;
+      const showCue = (kind, x, y) => {
+        const now = performance.now();
+        if (kind === cueKind && now - cueAt < 700) return;
+        const host = canvas.parentNode;
+        if (!host) return;
+        cueKind = kind;
+        cueAt = now;
+        if (!cue) cue = document.createElement("div");
+        if (cue.parentNode !== host) host.appendChild(cue);
+        const box = host.getBoundingClientRect();
+        cue.className = "stk-vr-cue";
+        cue.textContent = kind;
+        cue.style.left = Math.round(x - box.left) + "px";
+        cue.style.top = Math.round(y - box.top) + "px";
+        /* re-add the class so a repeat replays the animation instead of
+           sitting finished and invisible */
+        cue.style.animation = "none";
+        void cue.offsetWidth;
+        cue.style.animation = "";
+      };
 
       const down = (event) => {
         event.stopPropagation();
@@ -3536,6 +4159,24 @@ void main() {
           moved = 0;
           started = Date.now();
           lastDist = 0;
+          startY = event.clientY;
+          totalDy = 0;
+          totalDx = 0;
+          startedAt = event.timeStamp || Date.now();
+          tappedHidden.current = !!hudHiddenRef.current;
+          if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
+          /* the second tap of a double tap opens the zoom hold; anything slower
+             is just a new gesture */
+          /* armed by the *second* press of a quick pair, not by the release of
+             the first: a heavy frame can delay the pointerup by hundreds of ms,
+             and then a perfectly good double tap would be judged too slow. The
+             stamp comes from the event, not the clock, for the same reason. */
+          const at = event.timeStamp || Date.now();
+          zoomHold = lastDownAt > 0 && at - lastDownAt < 340;
+          lastDownAt = at;
+          const v0 = viewRef.current;
+          engagedAtDown = v0.fov < 1.70 || Math.abs(v0.yaw) > 0.06 || Math.abs(v0.pitch) > 0.06;
+          zoomCued = false;
         }
         points.set(event.pointerId, { x: event.clientX, y: event.clientY });
       };
@@ -3549,11 +4190,44 @@ void main() {
         point.x = event.clientX;
         point.y = event.clientY;
         moved += Math.abs(dx) + Math.abs(dy);
+        totalDy += dy;
+        totalDx += dx;
+        if (hudHiddenRef.current && pokeRef.current) pokeRef.current();
         const view = viewRef.current;
-        if (points.size === 1) {
-          /* dragging right must pull the world right; the sign was flipped */
-          view.yaw += dx * 0.0052;
-          view.pitch = Math.max(-1.15, Math.min(1.15, view.pitch - dy * 0.0042));
+        if (points.size === 1 && zoomHold) {
+          /* vertical is zoom only (up = in, down = out), horizontal is pan.
+             Exponential so each pixel of travel changes the view by the same
+             proportion, which is what makes it feel linear to the hand. */
+          view.fov = Math.max(VR_FOV_MIN, Math.min(VR_FOV_MAX, view.fov * Math.exp(dy * 0.0035)));
+          if (!zoomCued && Math.abs(dy) > 2) {
+            zoomCued = true;
+            showCue("Zoom", event.clientX, event.clientY);
+          }
+          const cwz = canvas.clientWidth || 1;
+          const chz = canvas.clientHeight || 1;
+          const tz = Math.tan(view.fov * 0.5);
+          view.yaw += Math.atan((2 * dx * tz * (cwz / chz)) / cwz);
+        } else if (points.size === 1) {
+          /* One-to-one grab: the pixel under the finger stays under the finger.
+             Screen x maps to tan(fov/2)*aspect and screen y to tan(fov/2), so a
+             drag of dx pixels is that fraction of a radian - and because both
+             terms are built from the live fov, zooming in slows the pan by
+             exactly the factor the view narrowed. The old version used fixed
+             radians-per-pixel, which is why a full-width drag turned the camera
+             ~116 degrees instead of the ~58 the screen actually spans, and why
+             it felt faster still once zoomed in. Dragging right pulls the world
+             right (the sign was flipped once already). */
+          const cw = canvas.clientWidth || 1;
+          const ch = canvas.clientHeight || 1;
+          const t = Math.tan(view.fov * 0.5);
+          const aspect = cw / ch;
+          if (!panCued && Math.abs(dx) + Math.abs(dy) > 6) {
+            panCued = true;
+            showCue("Pan", event.clientX, event.clientY);
+          }
+          view.yaw += Math.atan((2 * dx * t * aspect) / cw);
+          const pitch = view.pitch - Math.atan((2 * dy * t) / ch);
+          view.pitch = Math.max(-1.15, Math.min(1.15, pitch));
         } else if (points.size >= 2) {
           const entries = Array.from(points.values());
           const dist = Math.hypot(entries[0].x - entries[1].x, entries[0].y - entries[1].y) || 1;
@@ -3570,7 +4244,51 @@ void main() {
         points.delete(event.pointerId);
         if (points.size === 0) {
           lastDist = 0;
-          if (Date.now() - started < 260 && moved < 9 && tapRef.current) tapRef.current();
+          const tapped = Date.now() - started < 260 && moved < 9;
+          const nowUp = event.timeStamp || Date.now();
+          if (tapped) {
+            /* second quick tap with no hold between them: back to the default
+               view. The hold gesture is the one that zooms; this is the one that
+               puts things back. */
+            if (lastTapUpAt > 0 && nowUp - lastTapUpAt < 340) {
+              lastTapUpAt = 0;
+              viewRef.current.yaw = 0;
+              viewRef.current.pitch = 0;
+              viewRef.current.fov = 1.75;
+              panCued = false;
+              showCue("View reset", event.clientX, event.clientY);
+              if (firstTapToggled && tapRef.current) tapRef.current(false);
+              firstTapToggled = false;
+            } else {
+              lastTapUpAt = nowUp;
+              firstTapToggled = !tappedHidden.current;
+              if (tapRef.current) tapRef.current(tappedHidden.current);
+            }
+          } else {
+            lastTapUpAt = 0;
+            firstTapToggled = false;
+          }
+          /* a hold gesture ends the pair: the next press starts a fresh one */
+          if (zoomHold) lastDownAt = 0;
+          zoomHold = false;
+          if (!tapped && !zoomHold) {
+            const nowAt = event.timeStamp || Date.now();
+            const view = viewRef.current;
+            const engaged = engagedAtDown;
+            const flick = nowAt - startedAt < 450 &&
+              Math.abs(totalDy) > 70 && Math.abs(totalDy) > Math.abs(totalDx) * 1.6;
+            if (flick && stepRef.current) {
+              const thumb = startY > (canvas.clientHeight || 800) * 0.58;
+              const twice = thumb && nowAt - lastFlickAt < 700;
+              if (!engaged || twice) {
+                lastFlickAt = 0;
+                if (DEBUG) window.__vrSteps = (window.__vrSteps || 0) + 1;
+                stepRef.current(totalDy < 0 ? 1 : -1);
+              } else {
+                lastFlickAt = nowAt;
+              }
+            }
+          }
         }
       };
 
@@ -3586,7 +4304,9 @@ void main() {
       canvas.addEventListener("pointermove", move);
       canvas.addEventListener("pointerup", up);
       canvas.addEventListener("pointercancel", up);
-      canvas.addEventListener("dblclick", reset);
+      /* no dblclick reset: a double tap now opens the zoom hold, and Safari
+         fired dblclick on it, which reset the view mid-gesture */
+      if (!("ontouchstart" in window)) canvas.addEventListener("dblclick", reset);
       canvas.addEventListener("click", swallow);
 
       return () => {
@@ -3602,6 +4322,8 @@ void main() {
           try { fallback.pause(); } catch (e) { /* ignore */ }
           if (fallback.parentNode) fallback.parentNode.removeChild(fallback);
         }
+        if (hud && hud.parentNode) hud.parentNode.removeChild(hud);
+        if (cue && cue.parentNode) cue.parentNode.removeChild(cue);
         cancelAnimationFrame(raf);
         const lose = gl.getExtension("WEBGL_lose_context");
         if (lose) lose.loseContext();
@@ -3619,8 +4341,7 @@ void main() {
        once per session and then never comes back. */
     return h(React.Fragment, null,
       h("canvas", { className: "stk-vr-canvas", ref: canvasRef }),
-      h("div", { className: "stk-vr-nav", "aria-hidden": "true" }),
-      hint ? h("div", { className: "stk-vr-hint" }, "swipe up here for the next clip · drag the picture to look around") : null
+      hint ? h("div", { className: "stk-vr-hint" }, "drag to look · swipe up to skip · double tap and hold to zoom") : null
     );
   }
 
@@ -3883,12 +4604,7 @@ void main() {
      round trip; the file itself is never downloaded, so a fat CSS costs nothing */
   function probeNetTime() {
     const started = performance.now();
-    /* the stylesheet the document actually loaded: the plugin route serves it at
-       /plugin/stashtok/, the standalone page at /plugin/stashtok/assets/app/, and a
-       hardcoded path got one of the two wrong (capital T on a lowercase plugin id) */
-    const sheet = document.querySelector('link[rel="stylesheet"][href*="stashTok.css"]');
-    const href = sheet ? sheet.href.split("?")[0] : "./stashTok.css";
-    return fetchBounded(`${href}?probe=${Date.now()}`, {
+    return fetchBounded(`/plugin/stashTok/stashTok.css?probe=${Date.now()}`, {
       cache: "no-store",
       credentials: "same-origin",
     })
@@ -4060,6 +4776,13 @@ void main() {
   }
 
   function FeedView({ prefs, spec, cfg, refreshKey, onBack, onSearch, onSettings, onMenu, onOpenPerformer, onOpenTag, onDeriveFeed, onEditFeed, onOpenFolder, onOpenFolderProfile, feeds, onSwitchFeed, onNewFeed, onManageFeeds, onDuo, duo, desktop, refreshing }) {
+    /* counted, not timed: the production React build reports 0 ms to a
+       Profiler, so "how often the stage re-renders" is the honest number */
+    if (NERDS_FLAGS.on) {
+      STK_RENDERS.count += 1;
+      STK_RENDERS.at.push(Math.round(performance.now()));
+      if (STK_RENDERS.at.length > 400) STK_RENDERS.at.shift();
+    }
     const sfw = !!cfg.sfw;
     /* the chip vocabulary, in the order Settings → Customize StashTok puts it.
        Memoised on the config object: these feed callbacks, and a fresh array on
@@ -4228,6 +4951,28 @@ void main() {
     const undoTimer = useRef(0);
     const tagIdCache = useRef({});
     const tagDialogRef = useDialog(tagOpen, () => setTagOpen(false));
+    /* the GIF studio: the same in/out as a marker, plus a crop window */
+    const [gifOpen, setGifOpen] = useState(false);
+    const gifResumeRef = useRef(false);
+    function closeGif() {
+      setGifOpen(false);
+      /* the studio pinned the picture to object-fit: contain; hand the frame
+         back to the feed's own crop */
+      if (cropRefreshRef.current) cropRefreshRef.current();
+      /* and put playback back the way it was found: the studio pauses on
+         purpose, and coming back to a frozen clip reads as a broken feed */
+      const wasPlaying = gifResumeRef.current;
+      gifResumeRef.current = false;
+      if (wasPlaying) {
+        window.setTimeout(() => {
+          const el = activeVideo();
+          if (el && el.paused) {
+            const play = el.play();
+            if (play && play.catch) play.catch(() => {});
+          }
+        }, 30);
+      }
+    }
     /* add marker: M (or right-click) freezes the in point. The marker's name
        (its primary tag) is the act being marked; ethnicity and fetish are extra
        tags that ride along on the marker instead. */
@@ -5239,8 +5984,12 @@ void main() {
 
     useEffect(() => {
       /* desktop keeps the chrome up: there is room for it, and hiding the labels on
-         a big screen means hunting for controls that were already out of the way */
-      if (desktop) {
+         a big screen means hunting for controls that were already out of the way.
+         That is off by default now — nothing painted over the picture while it
+         plays, chrome back on the next mouse move or tap — because an always-up
+         overlay is what keeps a software-composited browser from handing the clip
+         to a video layer of its own. ?alwayschrome=1 restores the old behaviour. */
+      if (desktop && NERDS_FLAGS.alwaysChrome) {
         setHud(true);
         return undefined;
       }
@@ -5299,6 +6048,16 @@ void main() {
     const applyTransform = useCallback((animate) => {
       const video = activeVideo();
       if (!video) return;
+      if (NERDS_FLAGS.noZoom) {
+        /* framing off: no transform is ever written, so the element stays on
+           whatever fast path the browser has for a plain <video> */
+        tf.current = { s: 1, x: 0, y: 0 };
+        video.style.transform = "";
+        video.style.transition = "";
+        setFillMode(true);
+        setZoom(1);
+        return;
+      }
       const { s, x, y } = tf.current;
       const atCover =
         Math.abs(s - coverRef.current) < 0.004 && Math.abs(x) < 0.5 && Math.abs(y) < 0.5;
@@ -6260,6 +7019,37 @@ void main() {
       }
     }, [markerName, markerEth, markerTags, markerAt, item, markerBusy, mergeSceneMarker, mergeSceneTags, ethTargets, lists, ethTargetId, ethWritePerformer, ethWriteTag]);
 
+    /* a marker with an explicit range, for the GIF studio: same tag rules as
+       the sheet (the name is the act, the default fetishes ride along) but the
+       end point comes from the crop selection, not from the playhead */
+    const createMarkerRange = useCallback(async (title, start, end) => {
+      const name = String(title || "").trim();
+      if (!name || !item || !item.scene) return null;
+      const sceneId = item.scene.id;
+      const tagId = await ensureTagId(name, tagIdCache.current);
+      const extraIds = [];
+      const seen = {};
+      seen[name.toLowerCase()] = true;
+      for (const tagName of (markerDefaults.fetish || [])) {
+        const key = String(tagName || "").trim().toLowerCase();
+        if (!key || seen[key]) continue;
+        seen[key] = true;
+        extraIds.push(String(await ensureTagId(tagName, tagIdCache.current)));
+      }
+      const data = await gql(
+        `mutation StashTokMarkerRange($sceneId: ID!, $seconds: Float!, $end: Float!, $tagId: ID!, $title: String!, $tags: [ID!]) {
+          sceneMarkerCreate(input: { scene_id: $sceneId, seconds: $seconds, end_seconds: $end, primary_tag_id: $tagId, title: $title, tag_ids: $tags }) {
+            id seconds end_seconds title primary_tag { id name } tags { id name }
+          }
+        }`,
+        { sceneId, seconds: start, end, tagId, title: name, tags: extraIds }
+      );
+      const marker = data.sceneMarkerCreate;
+      mergeSceneMarker(sceneId, marker);
+      buzz(14);
+      return marker;
+    }, [item, markerDefaults, mergeSceneMarker]);
+
     /* a family pill was tapped: float its variants over the pill itself */
     const showPillPop = useCallback((sheet, parent, el, sectionId) => {
       const names = POSITION_CHILDREN[parent];
@@ -6389,6 +7179,14 @@ void main() {
       function onKey(event) {
         const tag = (event.target && event.target.tagName) || "";
         if (tag === "INPUT" || tag === "TEXTAREA" || (event.target && event.target.isContentEditable)) return;
+        /* the studio owns the keyboard: nothing under it should react */
+        if (document.querySelector(".stk-gif")) {
+          if (event.key === "Escape" || event.key === "Backspace") {
+            event.preventDefault();
+            setGifOpen(false);
+          }
+          return;
+        }
         const video = activeVideo ? activeVideo() : null;
         const key = event.key && event.key !== "Unidentified" ? event.key : CODE_KEYS[event.keyCode] || "";
         if (fullscreen && (key === "Tab" || (tag === "BUTTON" && (key === "Enter" || key === " ")))) return;
@@ -6821,6 +7619,15 @@ void main() {
         startTime: activeVideo() ? activeVideo().currentTime : 0,
         seekTo: null,
       };
+      /* the second press of a quick pair: hold and drag up or down to zoom,
+         exactly as the VR view does. A quick second tap is still the crop
+         cycle, and every other gesture is untouched. */
+      if (lastTapAt.current && performance.now() - lastTapAt.current <= DOUBLE_TAP_MS) {
+        gesture.current.zoomHold = true;
+        gesture.current.s0 = tf.current.s;
+        gesture.current.tx0 = tf.current.x;
+        gesture.current.ty0 = tf.current.y;
+      }
       window.clearTimeout(holdTimer.current);
       holdTimer.current = window.setTimeout(() => {
         const cur = gesture.current;
@@ -6881,6 +7688,43 @@ void main() {
       }
 
       if (g.mode === "hold") return;
+
+      /* hold-zoom: vertical is zoom (up = in), horizontal pans, the same
+         mapping and the same feel as the VR gesture */
+      if (g.zoomHold && (g.mode === "press" || g.mode === "zoom")) {
+        const holdDy = event.clientY - g.y0;
+        if (g.mode === "press") {
+          if (Math.abs(holdDy) < 8) return;
+          g.mode = "zoom";
+          g.moved = true;
+          window.clearTimeout(holdTimer.current);
+          window.clearTimeout(pressTimer.current);
+          setPress(null);
+          lastTapAt.current = 0;
+          buzz(4);
+          /* same bubble as the VR view uses, so the two modes teach one gesture */
+          const cueHost = stageRef.current;
+          if (cueHost) {
+            const cueBox = cueHost.getBoundingClientRect();
+            const cueEl = document.createElement("div");
+            cueEl.className = "stk-vr-cue";
+            cueEl.textContent = "Zoom";
+            cueEl.style.left = (event.clientX - cueBox.left) + "px";
+            cueEl.style.top = (event.clientY - cueBox.top) + "px";
+            cueHost.appendChild(cueEl);
+            window.setTimeout(() => { if (cueEl.parentNode) cueEl.parentNode.removeChild(cueEl); }, 1150);
+          }
+        }
+        const next = clamp(g.s0 * Math.exp(-holdDy * 0.0035), 1, MAX_ZOOM);
+        const ratio = next / g.s0;
+        tf.current.s = next;
+        tf.current.x = g.tx0 * ratio + (event.clientX - g.x0);
+        tf.current.y = g.ty0 * ratio;
+        cropZoomRef.current = false;
+        clampPan();
+        applyTransform();
+        return;
+      }
 
       const dx = event.clientX - g.x0;
       const dy = event.clientY - g.y0;
@@ -6998,6 +7842,8 @@ void main() {
       }
       if (!g) return;
       gesture.current = null;
+      /* a hold-zoom drag is not a tap, a swipe or a scrub */
+      if (g.mode === "zoom") return;
 
       if (g.mode === "press" && !g.moved) {
         const video = activeVideo();
@@ -7322,7 +8168,13 @@ void main() {
       const rect = barBox();
       grabRef.current = { x0: event.clientX, t0: now, width: rect.width || 1, moved: false };
       setScrubTime(now);
-      dropRef.current = { y0: event.clientY, at: null, armed: false, over: false, x: 0 };
+      /* the marker bubble is anchored to the bar, not to the whole band: the band
+         is tall (it covers the caption), so a swipe up that starts there must not
+         lift into a marker. Only a press on the bar itself can arm the bubble. */
+      const innerEl = event.currentTarget.querySelector(".stk-timeline-inner");
+      const innerBox = innerEl ? innerEl.getBoundingClientRect() : null;
+      const onBar = !!innerBox && event.clientY >= innerBox.top - 14;
+      dropRef.current = { y0: event.clientY, at: null, armed: false, over: false, x: 0, onBar };
       setMarkerDrop(null);
       poke();
     }
@@ -7347,7 +8199,7 @@ void main() {
       const drop = dropRef.current;
       if (drop) {
         if (!drop.armed) {
-          if (drop.y0 - event.clientY >= MARKER_LIFT_PX) {
+          if (drop.onBar && drop.y0 - event.clientY >= MARKER_LIFT_PX) {
             /* freeze the in point where the finger was scrubbing to, and park
                the bubble right above it */
             drop.at = seekToTime(at);
@@ -7409,6 +8261,22 @@ void main() {
         return;
       }
       setScrubbing(false);
+      /* a vertical drag that started above the bar is a page swipe, not a scrub.
+         The gesture area reaches up over the caption, so the thumb lands in it
+         most of the time; before this, a swipe up there scrubbed sideways and
+         then lifted into a marker bubble. Same 70px threshold as the stage. */
+      const travelY = drop ? drop.y0 - event.clientY : 0;
+      const travelX = grab ? event.clientX - grab.x0 : 0;
+      if (drop && !drop.armed && drop.onBar === false &&
+          Math.abs(travelY) > SWIPE_PX && Math.abs(travelY) > Math.abs(travelX) * 1.2) {
+        setScrubPreview(null);
+        setMarkerDrop(null);
+        const direction = travelY > 0 ? 1 : -1;
+        if (direction < 0 && index === 0) refreshFeed();
+        else slideStep(direction);
+        poke();
+        return;
+      }
       /* a tap that never moved still means "jump here": the press itself no
          longer seeks, because a press starts a relative drag whose anchor is
          the current position. Only a release without travel counts as a tap. */
@@ -7548,7 +8416,18 @@ void main() {
       if (now - lastTimePush.current < 180) return;
       lastTimePush.current = now;
       lastPosRef.current = video.currentTime;
-      setTime(video.currentTime);
+      if (NERDS_FLAGS.noRender) {
+        /* the A/B: paint the playhead straight to the DOM. No React work at all
+           during playback, so whatever is left is the video pipeline. */
+        const total = duration || (isFinite(video.duration) ? video.duration : 0);
+        const ratio = total ? Math.min(1, video.currentTime / total) : 0;
+        const fill = document.querySelector(".stk-timeline-fill");
+        if (fill) fill.style.width = ratio * 100 + "%";
+        const caption = document.querySelector(".stk-caption-time");
+        if (caption) caption.textContent = fmtTime(video.currentTime) + " / " + fmtTime(total);
+      } else {
+        setTime(video.currentTime);
+      }
       if (!duration && video.duration) setDuration(video.duration);
       /* a clip that was prewarmed as a neighbour already reached `canplay`
          while it was inactive, so its `onCanPlay` never fires once it becomes
@@ -7772,7 +8651,13 @@ void main() {
     return h(
       "div",
       { className: "stash-tok stk-embedded" + (hud && !clearDisplay ? "" : " stk-hud-hidden") +
-        (clearDisplay ? " stk-clear" : "") + (fullscreen ? " stk-feed-fullscreen" : "") },
+        (clearDisplay ? " stk-clear" : "") + (fullscreen ? " stk-feed-fullscreen" : "") +
+        (NERDS_FLAGS.noHint ? " stk-no-hint" : "") + (NERDS_FLAGS.noBlur ? " stk-no-blur" : "") +
+        (NERDS_FLAGS.plain ? " stk-plain" : "") +
+        (NERDS_FLAGS.noZoom ? " stk-no-zoom" : "") +
+        (NERDS_FLAGS.noScrim ? " stk-no-scrim" : "") +
+        (NERDS_FLAGS.noChrome ? " stk-no-chrome" : "") +
+        (NERDS_FLAGS.scrim ? " stk-scrim" : "") },
       h(
         "div",
         {
@@ -7849,7 +8734,13 @@ void main() {
           sceneKey: item.key,
           previewUrl: rel(scene.paths && scene.paths.preview),
           onSource: setVrSource,
-          onTap: () => {
+          onPoke: poke,
+          hudHidden: !hud,
+          onStep: (direction) => { if (direction > 0) goNext(); else goPrev(); },
+          /* a tap whose only job was to bring the chrome back does not also
+             pause the clip - the second tap does */
+          onTap: (wasHidden) => {
+            if (wasHidden) return;
             const video = activeVideo();
             if (!video) return;
             if (video.paused) playGuarded(video);
@@ -7866,11 +8757,17 @@ void main() {
             className: "stk-dragwrap" + (dragY ? " stk-dragging" : ""),
             ref: wrapRef,
             style: {
-              transform: `translateY(${dragY || 0}px) rotate(${rotation}deg)`,
+              transform: dragY || rotation
+                ? `translateY(${dragY || 0}px) rotate(${rotation}deg)`
+                : undefined,
               transition: dragY || rotation ? "none" : undefined,
             },
           },
-          (desktop && !sfw ? [index - 1, index, index + 1] : [index - 1, index, index + 1, index + 2])
+          (NERDS_FLAGS.solo
+            ? [index]
+            : desktop && !sfw
+              ? [index - 1, index, index + 1]
+              : [index - 1, index, index + 1, index + 2])
             .filter((at) => at >= 0 && items[at])
             .flatMap((at) => {
               const entry = items[at];
@@ -7936,8 +8833,11 @@ void main() {
                 autoPlay: active && !frameHandoff,
                 muted: active ? muted : true,
                 /* four simultaneous streams is what makes a big desktop pane stutter:
-                   neighbours only need a header to prewarm their ref */
-                preload: active ? "auto" : "metadata",
+                   neighbours only need a header to prewarm their ref. "none" was tried
+                   and cost more than it saved — a 4K original then began its first
+                   byte only after the swipe, and the wait was a second of black. The
+                   header alone is cheap; the frames are still not fetched. */
+                preload: active || NERDS_FLAGS.preloadAll ? "auto" : "metadata",
                 onCanPlay: active
                   ? () => {
                       setReady(true);
@@ -7957,8 +8857,12 @@ void main() {
                 },
                 onTimeUpdate: active ? onTimeUpdate : undefined,
                 onPlay: active ? () => setPlaying(true) : undefined,
-                onPause: active ? () => setPlaying(false) : undefined,
-                onPause: active ? () => setBuffering(false) : undefined,
+                onPause: active
+                  ? () => {
+                      setPlaying(false);
+                      setBuffering(false);
+                    }
+                  : undefined,
                 onWaiting: active ? (event) => { if (!event.currentTarget.paused) setBuffering(true); } : undefined,
                 onStalled: active ? (event) => { if (!event.currentTarget.paused) setBuffering(true); } : undefined,
                 onSeeking: active ? (event) => { if (!event.currentTarget.paused) setBuffering(true); } : undefined,
@@ -8007,6 +8911,16 @@ void main() {
               return still ? [video, still] : [video];
             }),
         ),
+
+        NERDS_FLAGS.on &&
+          h(StatsForNerds, {
+            sceneKey: (item && item.key) || "",
+            label: "scene " + ((scene && scene.id) || "?"),
+            meta: ((file && file.height ? file.video_codec || "" : "") + " " +
+              (file && file.frame_rate ? file.frame_rate + "fps " : "") +
+              (file && file.width ? file.width + "x" + file.height : "") + " " +
+              (file && file.bit_rate ? Math.round(file.bit_rate / 100000) / 10 + "Mbps" : "")).trim(),
+          }),
 
 
         /* ---- scrub frame -------------------------------------------
@@ -8518,12 +9432,10 @@ void main() {
         h(
           "div",
           {
-            className: "stk-info" + (scrubBar ? " stk-up" : ""),
-            onPointerDown: onInfoDown,
-            onPointerMove: onInfoMove,
-            onPointerUp: onInfoUp,
-            onPointerCancel: onInfoUp,
-            onPointerLeave: () => { if (grabRef.current) setScrubPreview(null); },
+            /* no handlers here on purpose: the block is pointer-events: none
+               and the timeline band beneath it owns the gesture, so a tap
+               anywhere in the caption seeks instead of opening the bar */
+            className: "stk-info",
           },
           h(
             "div",
@@ -8682,24 +9594,6 @@ void main() {
                 : h("span", { className: "stk-rail-avatar stk-rail-avatar-text" }, initials(handle.name)),
               performers.length > 1 && h("span", { className: "stk-rail-badge" }, performers.length)
             ),
-            handle.performer &&
-              !hasRealPhoto(railPhoto && String(railPhoto.id) === String(handle.performer.id)
-                ? { image_path: railPhoto.path }
-                : handle.performer) &&
-              h(
-                "button",
-                {
-                  type: "button",
-                  className: "stk-rail-fix",
-                  title: "Choose a photo",
-                  "aria-label": "Choose a photo for " + handle.name,
-                  onClick: (event) => {
-                    event.stopPropagation();
-                    setPhotoFor(handle.performer);
-                  },
-                },
-                h(Icon, { name: "image", size: 12 })
-              )
           ),
           h(
             "button",
@@ -9072,12 +9966,6 @@ void main() {
             "div",
             { className: "stk-timeline-inner" },
             h("div", { className: "stk-timeline-fill", style: { width: `${scrubbingRatio * 100}%` } }),
-            scrubBar &&
-              h("div", {
-                className: "stk-timeline-knob",
-                style: { left: `${scrubbingRatio * 100}%` },
-                "aria-hidden": "true",
-              }),
             cfg.showMarkerTicks &&
               duration > 0 &&
               markers.map((marker) =>
@@ -9532,6 +10420,12 @@ void main() {
               setSheet(null);
               openMarkerSheet();
             },
+            onGif: () => {
+              setSheet(null);
+              const el = activeVideo();
+              gifResumeRef.current = !!(el && !el.paused);
+              setGifOpen(true);
+            },
             onClose: () => setSheet(null),
             onOpenPerformer,
             onOpenTag,
@@ -9543,6 +10437,19 @@ void main() {
               setPlaying(true);
             },
             onNext: goNext,
+          }),
+
+        /* the GIF studio: a range and a crop over the very video element the
+           feed is playing, so no second stream is opened and the preview is
+           the encode */
+        gifOpen && item && activeVideo() &&
+          h(GifStudio, {
+            video: activeVideo(),
+            duration,
+            scene: item.scene,
+            defaultName: String(markerDefaults.act || ""),
+            onMarker: createMarkerRange,
+            onClose: closeGif,
           })
       ),
     );
@@ -9781,22 +10688,258 @@ void main() {
     return ref;
   }
 
+  /* ---- fluid motion -------------------------------------------------------
+     Apple's "Designing Fluid Interfaces", translated to rAF. A sheet a finger
+     can grab must animate from its current on-screen value and inherit that
+     finger's velocity, so it can be reversed mid-flight. A fixed-duration
+     keyframe can do neither — which is why every sheet used to just appear and
+     just vanish instead of feeling like a thing you moved. */
+
+  const motionAllowed = () =>
+    !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+  /* Apple ships exponential decay, not the textbook v²/2a: where a flick is
+     actually heading. 0.998 is the normal scroll feel. */
+  function projectVelocity(velocity, deceleration) {
+    const d = deceleration || 0.998;
+    return (velocity / 1000) * (d / (1 - d));
+  }
+
+  /* Soft boundary: the further past the edge, the less it follows. A hard stop
+     reads as frozen; resistance reads as "responsive, but there is nothing
+     more here". */
+  function rubberband(overshoot, dimension, constant) {
+    const c = constant || 0.55;
+    return (overshoot * dimension * c) / (dimension + c * Math.abs(overshoot));
+  }
+
+  /* Scalar spring on rAF. `response` = seconds to settle. `damping` = 1 is
+     critically damped (no overshoot); below 1 overshoots, so only use it when a
+     flick actually preceded the motion. Integrated in fixed 1/240 s steps so a
+     dropped frame cannot blow a stiff spring up. */
+  function springTo(from, to, velocity, response, damping, onFrame, onDone) {
+    const k = Math.pow((2 * Math.PI) / response, 2);
+    const c = (4 * Math.PI * damping) / response;
+    let x = from;
+    let v = velocity / 1000;
+    let last = performance.now();
+    let raf = 0;
+    let stopped = false;
+    const frame = (now) => {
+      let left = Math.min(0.064, Math.max(0, (now - last) / 1000));
+      last = now;
+      while (left > 0) {
+        const step = Math.min(1 / 240, left);
+        v += (-k * (x - to) - c * v) * step;
+        x += v * step;
+        left -= step;
+      }
+      if (Math.abs(x - to) < 0.5 && Math.abs(v) < 0.05) {
+        stopped = true;
+        onFrame(to, 0);
+        if (onDone) onDone();
+        return;
+      }
+      onFrame(x, v * 1000);
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => {
+      if (stopped) return;
+      stopped = true;
+      cancelAnimationFrame(raf);
+    };
+  }
+
+  /* Drag-to-dismiss. Tracks the finger 1:1 from the point it was grabbed,
+     rubber-bands upward, projects the flick to decide close-vs-settle, and
+     hands the release velocity to the spring so there is no seam between
+     dragging and animating. The scrim fades with the drag, so the sheet reads
+     as leaving rather than dying. */
+  function useSheetDrag({ panelRef, scrimRef, onClose }) {
+    const drag = useRef({ y: 0, h: 0, id: null, startY: 0, startX: 0, active: false, base: "", samples: [], stop: null, closing: false });
+
+    const paint = (y) => {
+      const panel = panelRef.current;
+      if (panel) {
+        const base = drag.current.base;
+        const shift = "translate3d(0," + y.toFixed(1) + "px,0)";
+        if (y === 0 && !base) panel.style.transform = "";
+        else panel.style.transform = base ? base + " " + shift : shift;
+      }
+      const scrim = scrimRef && scrimRef.current;
+      if (scrim) {
+        const h = drag.current.h || 1;
+        scrim.style.opacity = String(Math.max(0, Math.min(1, 1 - Math.max(0, y) / (h * 1.1))));
+      }
+    };
+
+    const detach = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+
+    const run = (to, velocity, response, damping, done) => {
+      if (drag.current.stop) drag.current.stop();
+      drag.current.stop = springTo(
+        drag.current.y,
+        to,
+        velocity,
+        response,
+        damping,
+        paint,
+        () => {
+          drag.current.stop = null;
+          if (done) done();
+        }
+      );
+    };
+
+    const dismiss = () => {
+      if (drag.current.closing) return;
+      drag.current.closing = true;
+      const h = drag.current.h || (panelRef.current ? panelRef.current.offsetHeight : window.innerHeight);
+      if (!motionAllowed()) {
+        onClose();
+        return;
+      }
+      const panel = panelRef.current;
+      if (panel) panel.style.willChange = "transform";
+      run(h * 1.05, 0, 0.32, 1, () => {
+        const p = panelRef.current;
+        if (p) {
+          p.style.willChange = "";
+          p.style.transform = "";
+        }
+        onClose();
+      });
+    };
+
+    function down(event) {
+      if (!motionAllowed()) return;
+      if (event.pointerType === "mouse") return; /* a mouse drags files, not sheets */
+      const panel = panelRef.current;
+      if (!panel) return;
+      const target = event.target;
+      if (target && target.closest && target.closest("input, textarea, select, a, button, [data-nodrag]")) return;
+      /* only from the top of the sheet's own scroller: dragging a list that is
+         scrolled down must scroll it, not dismiss the sheet */
+      if (panel.scrollTop > 0) return;
+      if (drag.current.stop) {
+        drag.current.stop();
+        drag.current.stop = null;
+      }
+      const computed = window.getComputedStyle(panel).transform;
+      drag.current.base = computed && computed !== "none" ? computed : "";
+      drag.current.h = panel.offsetHeight || window.innerHeight;
+      drag.current.id = event.pointerId;
+      drag.current.closing = false; /* a sheet that closed once can be grabbed again */
+      drag.current.startY = event.clientY;
+      drag.current.startX = event.clientX;
+      drag.current.y = 0;
+      drag.current.active = false;
+      drag.current.samples = [];
+      window.addEventListener("pointermove", move, { passive: false });
+      window.addEventListener("pointerup", up);
+      window.addEventListener("pointercancel", up);
+    }
+
+    function move(event) {
+      const s = drag.current;
+      if (s.id == null || event.pointerId !== s.id) return;
+      const dy = event.clientY - s.startY;
+      const dx = event.clientX - s.startX;
+      if (!s.active) {
+        /* hysteresis, then commit to the vertical: a tap that drifts must stay
+           a tap, and a horizontal swipe belongs to whatever is inside */
+        if (Math.abs(dy) < 10 || Math.abs(dy) <= Math.abs(dx)) return;
+        s.active = true;
+        const panel = panelRef.current;
+        if (panel) {
+          panel.style.animation = "none";
+          panel.style.willChange = "transform";
+        }
+      }
+      if (event.cancelable) event.preventDefault();
+      const y = dy > 0 ? dy : rubberband(dy, s.h, 0.55);
+      s.y = y;
+      s.samples.push([event.timeStamp, y]);
+      if (s.samples.length > 6) s.samples.shift();
+      paint(y);
+    }
+
+    function up(event) {
+      const s = drag.current;
+      if (s.id == null) return;
+      detach();
+      s.id = null;
+      if (!s.active) return;
+      s.active = false;
+      const first = s.samples[0];
+      const lastSample = s.samples[s.samples.length - 1];
+      const velocity = first && lastSample && lastSample[0] > first[0]
+        ? ((lastSample[1] - first[1]) / (lastSample[0] - first[0])) * 1000
+        : 0;
+      const projected = s.y + projectVelocity(velocity);
+      if (projected > s.h * 0.32 || velocity > 700) {
+        /* the flick decides, not the release point */
+        const panel = panelRef.current;
+        if (panel) panel.style.willChange = "transform";
+        s.closing = true;
+        run(s.h * 1.05, velocity, 0.34, 0.86, () => {
+          const p = panelRef.current;
+          if (p) {
+            p.style.willChange = "";
+            p.style.transform = "";
+          }
+          onClose();
+        });
+        return;
+      }
+      /* not far enough: settle back from where it is, no overshoot */
+      run(0, velocity, 0.32, 1, () => {
+        const panel = panelRef.current;
+        if (panel) {
+          panel.style.willChange = "";
+          panel.style.transform = s.base;
+        }
+      });
+    }
+
+    useEffect(() => () => {
+      detach();
+      if (drag.current.stop) drag.current.stop();
+    }, []);
+
+    return { down, dismiss };
+  }
+
   /* One shell for every overlay: the backdrop that closes it, the sheet panel,
      and one heading contract. `title` draws the standard head; `head` replaces
      it for the sheet that needs its own (a scene's filename and meta line).
      Nothing else in the file should draw a stk-sheet-backdrop. */
   function Dialog({ title, className, head, onClose, sheetRef, children }) {
+    const panel = useRef(null);
+    const scrim = useRef(null);
+    const attach = (node) => {
+      panel.current = node;
+      if (sheetRef) sheetRef.current = node;
+    };
+    const drag = useSheetDrag({ panelRef: panel, scrimRef: scrim, onClose });
     return h(
       React.Fragment,
       null,
-      h("div", { className: "stk-sheet-backdrop", onClick: onClose }),
+      h("div", { className: "stk-sheet-backdrop", ref: scrim, onClick: drag.dismiss }),
       h(
         "div",
         {
           className: "stk-sheet" + (className ? " " + className : ""),
-          ref: sheetRef,
+          ref: attach,
+          onPointerDown: drag.down,
           onClick: (event) => event.stopPropagation(),
         },
+        h("div", { className: "stk-grab", "aria-hidden": "true" }),
         head ||
           (title != null
             ? h(
@@ -9805,7 +10948,7 @@ void main() {
                 h("span", null, title),
                 h(
                   "button",
-                  { className: "stk-btn", type: "button", onClick: onClose, "aria-label": "Close" },
+                  { className: "stk-btn", type: "button", onClick: drag.dismiss, "aria-label": "Close" },
                   h(Icon, { name: "x", size: 16 })
                 )
               )
@@ -10168,9 +11311,801 @@ void main() {
      on the right. `details` keeps the full file table for the same scene.
      Rating is deliberately gone: the only thing worth showing is whether the
      scene is one of your favourites. */
+  /* ---- GIF studio ------------------------------------------------------
+     One modal that turns part of the clip into a GIF. In/out live on a
+     filmstrip, the crop is a window over the picture (square by default),
+     and the marker the M key makes is written from the same in/out -- so a
+     GIF and its marker can never disagree.
+
+     The frames are read off the <video> already on screen with a canvas and
+     encoded in the page by gifenc: Stash's CSP is connect-src 'self', so a
+     sidecar is not reachable from here and the phone has the pixels anyway.
+     A 60s cap keeps a phone from grinding through a 20-minute encode; the
+     Wider switch lifts it to five minutes for the rare long one. */
+
+  const GIF_ASPECTS = [
+    { id: "1:1", ratio: 1 },
+    { id: "16:9", ratio: 16 / 9 },
+    { id: "9:16", ratio: 9 / 16 },
+    { id: "4:3", ratio: 4 / 3 },
+    { id: "3:4", ratio: 3 / 4 },
+    { id: "source", ratio: 0 },
+  ];
+
+  /* A GIF is a fat format: 480px at 12fps spends ~1.1 MB a second, so a full
+    60s clip would hand back a 60 MB file nobody can send. The size and the
+    frame rate step down with the range; the crop stays exactly where the user
+    put it, only the sampled pixels get smaller. */
+  const GIF_MAX_FRAMES = 900;
+  function gifQuality(seconds) {
+    if (seconds <= 8) return { fps: 12, edge: 480 };
+    if (seconds <= 20) return { fps: 12, edge: 360 };
+    if (seconds <= 45) return { fps: 10, edge: 300 };
+    return { fps: 8, edge: 260 };
+  }
+
+  /* a seek that always settles: an unseekable stream may never fire `seeked` */
+  function gifSeek(video, seconds) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        video.removeEventListener("seeked", finish);
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(finish, 2500);
+      video.addEventListener("seeked", finish);
+      try {
+        const cap = (Number(video.duration) || seconds || 0) - 0.04;
+        video.currentTime = Math.max(0, Math.min(seconds, cap));
+      } catch (err) {
+        finish();
+      }
+    });
+  }
+
+  /* A clip is a video, not a GIF: the browser records the crop window straight
+     into H.264/MP4 where it can (Safari and Chrome-on-iOS do; older Chrome
+     falls back to VP8/WebM). No palette, no dithering, no 256 colours. */
+  function clipMime() {
+    if (typeof window === "undefined" || !window.MediaRecorder) return "";
+    const list = [
+      "video/mp4;codecs=avc1.42E01E",
+      "video/mp4;codecs=h264",
+      "video/mp4",
+      "video/webm;codecs=h264",
+      "video/webm;codecs=vp9",
+      "video/webm;codecs=vp8",
+      "video/webm",
+    ];
+    for (let i = 0; i < list.length; i += 1) {
+      try {
+        if (window.MediaRecorder.isTypeSupported(list[i])) return list[i];
+      } catch (err) { /* keep trying */ }
+    }
+    return "";
+  }
+
+  /* a crop box that never leaves the frame */
+  function gifClampCrop(c) {
+    const w = Math.max(0.04, Math.min(1, c.w));
+    const h = Math.max(0.04, Math.min(1, c.h));
+    return {
+      w,
+      h,
+      cx: Math.max(w / 2, Math.min(1 - w / 2, c.cx)),
+      cy: Math.max(h / 2, Math.min(1 - h / 2, c.cy)),
+    };
+  }
+
+  function GifStudio({ video, duration, scene, defaultName, onClose, onMarker }) {
+    const srcW = (video && video.videoWidth) || 16;
+    const srcH = (video && video.videoHeight) || 9;
+    const total = Math.max(0.6, Number(duration) || (video && video.duration) || 0);
+
+    const [aspectId, setAspectId] = useState("1:1");
+    const [crop, setCrop] = useState(null);
+    const [inPoint, setInPoint] = useState(0);
+    const [outPoint, setOutPoint] = useState(0);
+    const [playhead, setPlayhead] = useState(0);
+    const [playing, setPlaying] = useState(false);
+    const [wide, setWide] = useState(false);
+    const [focus, setFocus] = useState(false);
+    const [sprite, setSprite] = useState(null);
+    const [busy, setBusy] = useState("");
+    const [progress, setProgress] = useState(0);
+    const [result, setResult] = useState(null);
+    const [alsoMarker, setAlsoMarker] = useState(true);
+    const [name, setName] = useState("");
+    const [error, setError] = useState("");
+    const [vp, setVp] = useState(0);
+    const dragRef = useRef(null);
+    const pinchRef = useRef(null);
+    const stripRef = useRef(null);
+    const sheetRef = useRef(null);
+    const videoRef = useRef(video);
+
+    const maxSpan = wide ? 300 : 60;
+    const aspect = (GIF_ASPECTS.find((row) => row.id === aspectId) || GIF_ASPECTS[0]).ratio || (srcW / srcH);
+    const span = Math.max(0.1, outPoint - inPoint);
+
+    /* ---- start on the frame the user was watching ---------------------- */
+    useEffect(() => {
+      const el = video;
+      if (!el) return undefined;
+      const start = Math.max(0, Math.min(Math.max(0, total - 0.6), Number(el.currentTime) || 0));
+      setInPoint(start);
+      setOutPoint(Math.min(total, start + Math.min(8, Math.max(0.6, total - start))));
+      setPlayhead(start);
+      try {
+        el.pause();
+      } catch (err) { /* ignore */ }
+      /* the editor needs the whole frame, not the feed's cover crop */
+      el.style.objectFit = "contain";
+      el.style.transform = "";
+      el.style.transition = "none";
+      /* the sheet takes the bottom of the screen, so the picture is shrunk to
+         the space above it instead of sitting half behind it */
+      const fit = () => {
+        const sheetH = sheetRef.current ? sheetRef.current.getBoundingClientRect().height : 0;
+        const avail = Math.max(140, (window.innerHeight || el.clientHeight || 0) - sheetH);
+        el.style.bottom = "auto";
+        el.style.height = avail + "px";
+      };
+      fit();
+      const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+      if (observer && sheetRef.current) observer.observe(sheetRef.current);
+      window.addEventListener("resize", fit);
+      window.setTimeout(fit, 80);
+      const onTime = () => setPlayhead(Number(el.currentTime) || 0);
+      const onPlay = () => setPlaying(true);
+      const onPause = () => setPlaying(false);
+      el.addEventListener("timeupdate", onTime);
+      el.addEventListener("play", onPlay);
+      el.addEventListener("pause", onPause);
+      return () => {
+        el.removeEventListener("timeupdate", onTime);
+        el.removeEventListener("play", onPlay);
+        el.removeEventListener("pause", onPause);
+        try {
+          el.pause();
+        } catch (err) { /* ignore */ }
+        window.removeEventListener("resize", fit);
+        if (observer) observer.disconnect();
+        el.style.objectFit = "";
+        el.style.transform = "";
+        el.style.transition = "";
+        el.style.bottom = "";
+        el.style.height = "";
+      };
+    }, [video, total]);
+
+    /* the default marker name is the act the user marks most: the field is
+       still editable, and empty means "GIF only, no marker" */
+    useEffect(() => {
+      if (defaultName) setName((cur) => cur || defaultName);
+    }, [defaultName]);
+
+    /* ---- the crop starts square, 80% of the frame ---------------------- */
+    useEffect(() => {
+      if (crop) return;
+      const full = aspect >= srcW / srcH ? { w: 1, h: srcW / (aspect * srcH) } : { w: (aspect * srcH) / srcW, h: 1 };
+      setCrop({ cx: 0.5, cy: 0.5, w: full.w * 0.8, h: full.h * 0.8 });
+    }, [crop, aspect, srcW, srcH]);
+
+    /* ---- the filmstrip, straight off Stash's sprite sheet --------------- */
+    useEffect(() => {
+      let alive = true;
+      if (!scene) return undefined;
+      fetchSpriteCues(scene).then((sheet) => {
+        if (alive) setSprite(sheet);
+      });
+      return () => {
+        alive = false;
+      };
+    }, [scene && scene.id]);
+
+    /* ---- where the picture actually is (object-fit: contain) ----------- */
+    useEffect(() => {
+      const bump = () => setVp((n) => n + 1);
+      window.addEventListener("resize", bump);
+      window.addEventListener("orientationchange", bump);
+      const timer = window.setTimeout(bump, 60);
+      return () => {
+        window.removeEventListener("resize", bump);
+        window.removeEventListener("orientationchange", bump);
+        window.clearTimeout(timer);
+      };
+    }, []);
+
+    const cbox = useMemo(() => {
+      const el = videoRef.current;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      const scale = Math.min(r.width / srcW, r.height / srcH);
+      const cw = srcW * scale;
+      const ch = srcH * scale;
+      return { x: r.left + (r.width - cw) / 2, y: r.top + (r.height - ch) / 2, w: cw, h: ch };
+    }, [srcW, srcH, vp, video]);
+
+    const cropBox = crop && cbox
+      ? {
+          left: cbox.x + (crop.cx - crop.w / 2) * cbox.w,
+          top: cbox.y + (crop.cy - crop.h / 2) * cbox.h,
+          width: crop.w * cbox.w,
+          height: crop.h * cbox.h,
+        }
+      : null;
+
+    /* ---- crop gestures: drag to pan, corners to resize, pinch to zoom --- */
+    const onCropDown = (event) => {
+      if (busy || !crop || !cbox) return;
+      if (event.target.closest && event.target.closest(".stk-gif-noedit")) return;
+      const handle = event.target.closest && event.target.closest("[data-h]");
+      const inside = event.target.closest && event.target.closest(".stk-gif-crop");
+      if (!handle && !inside) return;
+      event.preventDefault();
+      event.stopPropagation();
+      dragRef.current = {
+        mode: handle ? handle.dataset.h : "move",
+        sx: event.clientX,
+        sy: event.clientY,
+        base: crop,
+        cw: cbox.w,
+        ch: cbox.h,
+      };
+      if (event.currentTarget.setPointerCapture) {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch (err) { /* ignore */ }
+      }
+    };
+
+    const onCropMove = (event) => {
+      const drag = dragRef.current;
+      if (!drag || busy) return;
+      const dx = (event.clientX - drag.sx) / Math.max(1, drag.cw);
+      const dy = (event.clientY - drag.sy) / Math.max(1, drag.ch);
+      const base = drag.base;
+      if (drag.mode === "move") {
+        setCrop(gifClampCrop({ w: base.w, h: base.h, cx: base.cx + dx, cy: base.cy + dy }));
+        return;
+      }
+      const east = drag.mode.indexOf("e") >= 0;
+      const south = drag.mode.indexOf("s") >= 0;
+      const anchorX = east ? base.cx - base.w / 2 : base.cx + base.w / 2;
+      const anchorY = south ? base.cy - base.h / 2 : base.cy + base.h / 2;
+      const edgeX = (east ? base.cx + base.w / 2 : base.cx - base.w / 2) + dx;
+      let w = Math.max(0.05, Math.min(1, Math.abs(edgeX - anchorX)));
+      let h = (w * srcW) / (aspect * srcH);
+      if (h > 1) {
+        h = 1;
+        w = (h * aspect * srcH) / srcW;
+      }
+      setCrop(gifClampCrop({
+        w,
+        h,
+        cx: east ? anchorX + w / 2 : anchorX - w / 2,
+        cy: south ? anchorY + h / 2 : anchorY - h / 2,
+      }));
+    };
+
+    const onCropUp = () => {
+      dragRef.current = null;
+    };
+
+    const onCropWheel = (event) => {
+      if (busy || !crop) return;
+      event.preventDefault();
+      const factor = event.deltaY > 0 ? 0.94 : 1.06;
+      let w = Math.max(0.05, Math.min(1, crop.w * factor));
+      let h = (w * srcW) / (aspect * srcH);
+      if (h > 1) {
+        h = 1;
+        w = (h * aspect * srcH) / srcW;
+      }
+      setCrop(gifClampCrop({ w, h, cx: crop.cx, cy: crop.cy }));
+    };
+
+    const chooseAspect = (id, ratio) => {
+      setAspectId(id);
+      /* "Source" means the whole picture, untouched: the crop is reset to the
+         full frame instead of being squeezed into the current ratio */
+      if (id === "source") {
+        setCrop({ cx: 0.5, cy: 0.5, w: 1, h: 1 });
+        return;
+      }
+      const a = ratio || srcW / srcH;
+      if (!crop) return;
+      let w = crop.w;
+      let h = (w * srcW) / (a * srcH);
+      if (h > 1) {
+        h = 1;
+        w = (h * a * srcH) / srcW;
+      }
+      if (!wide && w * srcW > srcW) w = 1;
+      setCrop(gifClampCrop({ w, h, cx: crop.cx, cy: crop.cy }));
+    };
+
+    /* ---- transport ------------------------------------------------------ */
+    const seekTo = useCallback((seconds) => {
+      const el = videoRef.current;
+      if (!el) return;
+      const t = Math.max(0, Math.min(total - 0.04, seconds));
+      setPlayhead(t);
+      try {
+        el.currentTime = t;
+      } catch (err) { /* ignore */ }
+    }, [total]);
+
+    const togglePlay = () => {
+      const el = videoRef.current;
+      if (!el) return;
+      if (el.paused) {
+        if (el.currentTime < inPoint || el.currentTime >= outPoint - 0.05) seekTo(inPoint);
+        const play = el.play();
+        if (play && play.catch) play.catch(() => {});
+      } else {
+        el.pause();
+      }
+    };
+
+    /* stop at the out point instead of running into the next clip */
+    useEffect(() => {
+      const el = videoRef.current;
+      if (!el || !outPoint) return undefined;
+      const guard = () => {
+        if (!el.paused && el.currentTime >= outPoint - 0.02) {
+          el.pause();
+          el.currentTime = inPoint;
+        }
+      };
+      el.addEventListener("timeupdate", guard);
+      return () => el.removeEventListener("timeupdate", guard);
+    }, [inPoint, outPoint]);
+
+    /* ---- the strip ------------------------------------------------------ */
+    const view = useMemo(() => {
+      if (!focus) return { start: 0, span: total };
+      const width = Math.max(3, span * 1.8);
+      let start = (inPoint + outPoint) / 2 - width / 2;
+      start = Math.max(0, Math.min(total - width, start));
+      return { start, span: Math.min(total, width) };
+    }, [focus, inPoint, outPoint, span, total]);
+
+    const pctOf = (seconds) => ((seconds - view.start) / Math.max(0.001, view.span)) * 100;
+
+    const stripSet = (event, mode) => {
+      const strip = stripRef.current;
+      if (!strip) return;
+      const rect = strip.getBoundingClientRect();
+      const raw = view.start + ((event.clientX - rect.left) / Math.max(1, rect.width)) * view.span;
+      const t = Math.max(0, Math.min(total, raw));
+      if (mode === "in") {
+        setInPoint(Math.max(0, Math.min(t, outPoint - 0.25)));
+      } else if (mode === "out") {
+        setOutPoint(Math.max(inPoint + 0.25, Math.min(t, Math.min(total, inPoint + maxSpan))));
+      } else if (mode === "band") {
+        const length = span;
+        let start = Math.max(0, Math.min(total - length, t - length / 2));
+        setInPoint(start);
+        setOutPoint(Math.min(total, start + length));
+      } else {
+        seekTo(t);
+      }
+    };
+
+    const onStripDown = (event) => {
+      if (busy) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const target = event.target;
+      const handle = target.closest && target.closest("[data-h]");
+      const band = target.closest && target.closest(".stk-gif-band");
+      const mode = handle ? handle.dataset.h : band ? "band" : "seek";
+      dragRef.current = { mode, strip: true };
+      if (event.currentTarget.setPointerCapture) {
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId);
+        } catch (err) { /* ignore */ }
+      }
+      if (mode !== "band") stripSet(event, mode);
+      else stripSet(event, "seek");
+    };
+
+    const onStripMove = (event) => {
+      const drag = dragRef.current;
+      if (!drag || !drag.strip || busy) return;
+      stripSet(event, drag.mode);
+    };
+
+    /* ---- the crop window -> a real video -------------------------------
+       The picture is played from in to out and each animation frame is drawn
+       into a canvas that is being recorded. That keeps the clip at the source
+       resolution (capped) and at the source frame rate, with no quantisation:
+       the output is an ordinary H.264/MP4 the phone can post anywhere. */
+    const recordClip = async () => {
+      const el = videoRef.current;
+      if (!el || !crop || busy) return null;
+      const mime = clipMime();
+      if (!mime) throw new Error("This browser cannot record video");
+
+      const sw = crop.w * srcW;
+      const sh = crop.h * srcH;
+      const sx = crop.cx * srcW - sw / 2;
+      const sy = crop.cy * srcH - sh / 2;
+      /* native crop size, never upscaled, long edge capped so a 4K crop does
+         not hand the encoder 8 megapixels */
+      const cap = 1920;
+      const scale = Math.min(1, cap / Math.max(sw, sh));
+      const outW = Math.max(2, Math.round(sw * scale / 2) * 2);
+      const outH = Math.max(2, Math.round(sh * scale / 2) * 2);
+      /* 30 is plenty for a clip and half the bytes of the screen's 60 Hz;
+         requestFrame is only called when a frame is due */
+      const fps = 30;
+      const frameMs = 1000 / fps;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("no canvas");
+
+      const stream = canvas.captureStream(0);
+      const track = stream.getVideoTracks()[0];
+      if (!track || !track.requestFrame) throw new Error("This browser cannot capture frames");
+
+      const bitrate = Math.round(Math.min(14000000, Math.max(3000000, outW * outH * fps * 0.10)));
+      const rec = new window.MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+      const chunks = [];
+      rec.ondataavailable = (event) => {
+        if (event.data && event.data.size) chunks.push(event.data);
+      };
+      const stopped = new Promise((resolve) => {
+        rec.onstop = () => resolve();
+      });
+
+      el.pause();
+      await gifSeek(el, inPoint);
+      try {
+        const play = el.play();
+        if (play && play.catch) play.catch(() => {});
+      } catch (err) { /* ignore */ }
+
+      rec.start();
+      const started = performance.now();
+      let lastFrame = 0;
+      await new Promise((resolve) => {
+        const tick = () => {
+          const now = Number(el.currentTime) || 0;
+          if (now >= outPoint - 0.02 || el.ended) {
+            try { el.pause(); } catch (err) { /* ignore */ }
+            resolve();
+            return;
+          }
+          if (performance.now() - lastFrame >= frameMs) {
+            lastFrame = performance.now();
+            try {
+              ctx.drawImage(el, sx, sy, sw, sh, 0, 0, outW, outH);
+              track.requestFrame();
+            } catch (err) { /* a frame mid-seek is not worth aborting the clip */ }
+            setProgress(Math.max(0, Math.min(1, (now - inPoint) / Math.max(0.2, span))));
+          }
+          window.requestAnimationFrame(tick);
+        };
+        window.requestAnimationFrame(tick);
+      });
+      /* let the last frame land before the muxer is closed */
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+      if (rec.state !== "inactive") rec.stop();
+      await stopped;
+      try { track.stop(); } catch (err) { /* ignore */ }
+      setProgress(1);
+      const type = mime.split(";")[0];
+      const blob = new Blob(chunks, { type });
+      return { blob, type, seconds: (performance.now() - started) / 1000 };
+    };
+
+    const save = async () => {
+      if (busy || !crop) return;
+      setError("");
+      const title = name.trim();
+      setBusy(alsoMarker && title ? "marker" : "gif");
+      try {
+        if (alsoMarker && title && onMarker) {
+          await onMarker(title, inPoint, outPoint);
+        }
+        setBusy("clip");
+        setProgress(0);
+        const made = await recordClip();
+        if (!made) throw new Error("Nothing to record");
+        const ext = made.type.indexOf("mp4") >= 0 ? ".mp4" : ".webm";
+        const file = "stashtok-" + ((scene && scene.id) || "scene") + "-" + Math.round(inPoint) + "-" + Math.round(outPoint) + ext;
+        setResult({ url: URL.createObjectURL(made.blob), name: file, bytes: made.blob.size, blob: made.blob, type: made.type });
+        setBusy("");
+      } catch (err) {
+        setError(String((err && err.message) || err));
+        setBusy("");
+      }
+    };
+
+    const download = async () => {
+      if (!result) return;
+      try {
+        if (navigator.canShare && navigator.share) {
+          const file = new File([result.blob], result.name, { type: result.type || "video/mp4" });
+          if (navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: "StashTok clip" });
+            return;
+          }
+        }
+      } catch (err) { /* fall through to a download */ }
+      const a = document.createElement("a");
+      a.href = result.url;
+      a.download = result.name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    };
+
+    /* ---- the strip cells: sprite tiles over the visible range ----------- */
+    const cells = useMemo(() => {
+      const count = Math.max(6, Math.min(16, Math.round((window.innerWidth || 360) / 34)));
+      const rows = [];
+      for (let i = 0; i < count; i += 1) {
+        const t = view.start + (view.span * (i + 0.5)) / count;
+        let cue = null;
+        if (sprite && sprite.cues && sprite.cues.length) {
+          for (let c = 0; c < sprite.cues.length; c += 1) {
+            if (sprite.cues[c].start <= t) cue = sprite.cues[c];
+            else break;
+          }
+        }
+        rows.push({ key: i, t, cue });
+      }
+      return rows;
+    }, [sprite, view.start, view.span]);
+
+    const cueStyle = (cue, w, h) => {
+      if (!cue || !sprite) return null;
+      const s = h / Math.max(1, cue.h);
+      return {
+        backgroundImage: `url("${sprite.src}")`,
+        backgroundSize: `${sprite.sheetW * s}px ${sprite.sheetH * s}px`,
+        backgroundPosition: `-${cue.x * s}px -${cue.y * s}px`,
+      };
+    };
+
+    const dur = span;
+    /* the clip keeps the crop's own pixels (capped at 1920 on the long edge),
+       so the estimate is the same arithmetic the recorder uses */
+    const clipW = Math.max(2, Math.round((crop ? crop.w * srcW : srcW) * Math.min(1, 1920 / Math.max(crop ? crop.w * srcW : srcW, crop ? crop.h * srcH : srcH))));
+    const clipH = Math.max(2, Math.round((crop ? crop.h * srcH : srcH) * Math.min(1, 1920 / Math.max(crop ? crop.w * srcW : srcW, crop ? crop.h * srcH : srcH))));
+    const clipKbps = Math.round(Math.min(14000000, Math.max(3000000, clipW * clipH * 30 * 0.10)) / 1000);
+    const estMb = (clipKbps * 1000 * span) / 8 / 1e6;
+
+    return h(
+      Portal,
+      null,
+      h(
+        "div",
+        {
+          className: "stk-gif",
+          onPointerDown: (event) => event.stopPropagation(),
+          onKeyDown: (event) => event.stopPropagation(),
+        },
+        h(
+          "div",
+          { className: "stk-gif-top" },
+          h(
+            "button",
+            { type: "button", className: "stk-gif-close", onClick: onClose, title: "Close", "aria-label": "Close" },
+            h(Icon, { name: "back", size: 20 })
+          ),
+          h("span", { className: "stk-gif-title" }, "Create clip"),
+          h("span", { className: "stk-gif-span" }, fmtTime(inPoint) + " – " + fmtTime(outPoint))
+        ),
+
+        /* the crop window sits over the live picture: everything outside it
+           is the same frame at 45% -- box-shadow paints the mask in one node */
+        h(
+          "div",
+          {
+            className: "stk-gif-cropstage",
+            onPointerDown: onCropDown,
+            onPointerMove: onCropMove,
+            onPointerUp: onCropUp,
+            onPointerCancel: onCropUp,
+            onWheel: onCropWheel,
+          },
+          cropBox &&
+            h(
+              "div",
+              {
+                className: "stk-gif-crop",
+                style: { left: cropBox.left, top: cropBox.top, width: cropBox.width, height: cropBox.height },
+              },
+              ["nw", "ne", "sw", "se"].map((hnd) =>
+                h("span", { key: hnd, className: "stk-gif-handle stk-gif-" + hnd, "data-h": hnd })
+              ),
+              h("span", { className: "stk-gif-rule stk-gif-rule-t" }),
+              h("span", { className: "stk-gif-rule stk-gif-rule-b" }),
+              h("span", { className: "stk-gif-rule stk-gif-rule-l" }),
+              h("span", { className: "stk-gif-rule stk-gif-rule-r" }),
+              h("span", { className: "stk-gif-size" }, Math.round(crop.w * srcW) + " × " + Math.round(crop.h * srcH))
+            )
+        ),
+
+        h(
+          "div",
+          { className: "stk-gif-sheet", ref: sheetRef },
+          h(
+            "div",
+            { className: "stk-gif-aspects" },
+            GIF_ASPECTS.map((row) =>
+              h(
+                "button",
+                {
+                  key: row.id,
+                  type: "button",
+                  className: "stk-gif-aspect" + (row.id === aspectId ? " stk-on" : ""),
+                  onClick: () => chooseAspect(row.id, row.ratio),
+                },
+                row.id === "source" ? "Source" : row.id
+              )
+            )
+          ),
+          h(
+            "div",
+            { className: "stk-gif-readout" },
+            h("b", null, fmtTime(inPoint)),
+            h("span", null, "→"),
+            h("b", null, fmtTime(outPoint)),
+            h("i", null, dur.toFixed(1) + "s" + (dur >= maxSpan - 0.05 ? " · max" : "")),
+            h("em", null, "~" + Math.round(clipKbps / 1000) + " Mbps · ~" + (estMb < 10 ? estMb.toFixed(1) : Math.round(estMb)) + " MB")
+          ),
+          h(
+            "div",
+            { className: "stk-gif-focusrow" },
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-gif-chip" + (focus ? " stk-on" : ""),
+                onClick: () => setFocus((v) => !v),
+              },
+              focus ? "Full scene" : "Zoom in"
+            ),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-gif-chip" + (wide ? " stk-on" : ""),
+                onClick: () => setWide((v) => !v),
+              },
+              wide ? "60s limit" : "Wider"
+            )
+          ),
+          h(
+            "div",
+            {
+              className: "stk-gif-strip",
+              ref: stripRef,
+              onPointerDown: onStripDown,
+              onPointerMove: onStripMove,
+              onPointerUp: onCropUp,
+              onPointerCancel: onCropUp,
+            },
+            h(
+              "div",
+              { className: "stk-gif-cells" },
+              cells.map((cell) =>
+                h("div", {
+                  key: cell.key,
+                  className: "stk-gif-cell",
+                  style: cueStyle(cell.cue, 0, 46),
+                })
+              )
+            ),
+            h("div", {
+              className: "stk-gif-sel",
+              style: { left: pctOf(inPoint) + "%", width: Math.max(0.5, (span / view.span) * 100) + "%" },
+            }),
+            h("div", { className: "stk-gif-band", "data-h": "band" }),
+            h("span", {
+              className: "stk-gif-ph",
+              style: { left: pctOf(playhead) + "%" },
+            }),
+            h("span", { className: "stk-gif-edge stk-gif-edge-in", "data-h": "in", style: { left: pctOf(inPoint) + "%" } }),
+            h("span", { className: "stk-gif-edge stk-gif-edge-out", "data-h": "out", style: { left: pctOf(outPoint) + "%" } })
+          ),
+          h(
+            "div",
+            { className: "stk-gif-transport" },
+            h(
+              "button",
+              { type: "button", className: "stk-gif-tbtn", onClick: () => seekTo(inPoint), title: "Jump to in" },
+              "⇤"
+            ),
+            h(
+              "button",
+              { type: "button", className: "stk-gif-play" + (playing ? " stk-on" : ""), onClick: togglePlay, title: playing ? "Pause" : "Play" },
+              h(Icon, { name: playing ? "pause" : "play", size: 20 })
+            ),
+            h(
+              "button",
+              { type: "button", className: "stk-gif-tbtn", onClick: () => seekTo(outPoint), title: "Jump to out" },
+              "⇥"
+            ),
+            h("span", { className: "stk-gif-now" }, fmtTime(playhead))
+          ),
+          busy === "clip"
+            ? h(
+                "div",
+                { className: "stk-gif-progress" },
+                h("div", { className: "stk-gif-bar", style: { width: Math.round(progress * 100) + "%" } }),
+                h("span", null, "Recording clip — " + Math.round(progress * 100) + "% (plays through once)")
+              )
+            : null,
+          error ? h("div", { className: "stk-gif-error" }, error) : null,
+          result
+            ? h(
+                "div",
+                { className: "stk-gif-result" },
+                h("video", {
+                  src: result.url,
+                  className: "stk-gif-preview",
+                  controls: true,
+                  autoPlay: true,
+                  loop: true,
+                  muted: true,
+                  playsInline: true,
+                }),
+                h("div", { className: "stk-gif-result-row" },
+                  h("span", { className: "stk-gif-result-meta" }, fmtBytes(result.bytes) + " · " + result.name),
+                  h("button", { type: "button", className: "stk-gif-save", onClick: download }, "Save clip"),
+                  h("button", { type: "button", className: "stk-gif-chip", onClick: () => { URL.revokeObjectURL(result.url); setResult(null); } }, "Again")
+                )
+              )
+            : h(
+                "div",
+                { className: "stk-gif-savebar" },
+                h("input", {
+                  className: "stk-gif-name",
+                  type: "text",
+                  value: name,
+                  placeholder: "Marker name",
+                  maxLength: 80,
+                  onChange: (event) => setName(event.currentTarget.value),
+                }),
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-gif-toggle" + (alsoMarker ? " stk-on" : ""),
+                    onClick: () => setAlsoMarker((v) => !v),
+                    title: "Write a marker with the same in/out",
+                  },
+                  h("span", { className: "stk-switch" }, h("span", { className: "stk-knob" })),
+                  "Marker"
+                ),
+                h(
+                  "button",
+                  { type: "button", className: "stk-gif-save", onClick: save, disabled: !!busy },
+                  busy === "marker" ? "Saving…" : "Save clip"
+                )
+              )
+        )
+      )
+    );
+  }
+
   function Sheet({ mode, item, cfg, rating, onRate, onHeart, speed, onSpeed, onRotate, onFlag,
     onFlagToggle, onDupeToggle, flagged, dupeFlagged, onClose, onOpenPerformer, onOpenTag,
-    onDeriveFeed, onJump, onNext, onAddMarker }) {
+    onDeriveFeed, onJump, onNext, onAddMarker, onGif }) {
     const dialogRef = useDialog(true, onClose);
     const scene = item.scene;
     const file = (scene.files && scene.files[0]) || {};
@@ -10276,6 +12211,17 @@ void main() {
               h("span", { className: "stk-panel-ic" }, h(Icon, { name: "chapter", size: 15 })),
               h("span", { className: "stk-panel-label" }, "Add marker here"),
               h("span", { className: "stk-panel-value" }, "M")
+            ),
+            /* the same in/out, but a GIF: the marker is written from inside the
+               studio, so the two can never point at different frames */
+            h("button", {
+              type: "button",
+              className: "stk-panel-row",
+              onClick: () => { if (onGif) onGif(); },
+            },
+              h("span", { className: "stk-panel-ic" }, h(Icon, { name: "sparkle", size: 15 })),
+              h("span", { className: "stk-panel-label" }, "Create clip"),
+              h("span", { className: "stk-panel-value" }, "MP4")
             )
           ),
 
@@ -10375,6 +12321,22 @@ void main() {
     return DUPE_TAG_IDS;
   }
 
+  /* The two flags a tile can carry, matched by NAME: the duplicate family's ids
+     differ per install and the deletion flag is renamed in setup, so an id table
+     would be wrong on the next install. */
+  function sceneHasFlag(scene, name) {
+    const wanted = String(name || FLAG_TAG_FALLBACK).toLowerCase();
+    return !!scene && (scene.tags || []).some((tag) => String(tag.name || "").toLowerCase() === wanted);
+  }
+
+  function sceneHasDupeTag(scene) {
+    return !!scene && (scene.tags || []).some((tag) => {
+      const name = String(tag.name || "").replace(/^_+/, "");
+      if (/whitelist|exclude/i.test(name)) return false;
+      return /^duplicate/i.test(name) || /^dupe$/i.test(name);
+    });
+  }
+
   /* Make sure the duplicate tag exists and hand back its id. The scan tags
      everything it finds with this, and the feeds hide it. */
   async function ensureDupeTag() {
@@ -10383,6 +12345,220 @@ void main() {
     const made = await gql(`mutation { tagCreate(input: { name: "_DuplicateMarkForDeletion" }) { id name } }`);
     DUPE_TAG_IDS = null;
     return String(made.tagCreate.id);
+  }
+
+  /* Long-pressing a scene tile opens this: the player's clip panel already has
+     both flags, and a performer page is where two identical thumbnails sit next
+     to each other and one of them has to go. Every row writes and leaves the
+     sheet open, so a pair can be handled without reopening it. */
+  function SceneActions({ scene, flagTag, onClose, onChanged }) {
+    /* The scrim mounts while the finger is still down, so the release click is
+       hit-tested at the lift point — on the scrim, not the tile — and would close
+       the sheet the hold just opened. Ignore closes for the first 400 ms. */
+    const openedAt = useRef(Date.now());
+    const close = () => {
+      if (Date.now() - openedAt.current < 400) return;
+      onClose();
+    };
+    const dialogRef = useDialog(true, close);
+    const tagName = flagTag || FLAG_TAG_FALLBACK;
+    const [tags, setTags] = useState((scene && scene.tags) || []);
+    const [rating, setRating] = useState(scene ? scene.rating100 : null);
+    const [busy, setBusy] = useState("");
+    const [error, setError] = useState("");
+    const [filesOpen, setFilesOpen] = useState(false);
+
+    const isDupeName = (value) => {
+      const name = String(value || "").replace(/^_+/, "");
+      if (/whitelist|exclude/i.test(name)) return false;
+      return /^duplicate/i.test(name) || /^dupe$/i.test(name);
+    };
+    const flaggedDelete = tags.some((tag) => String(tag.name || "").toLowerCase() === tagName.toLowerCase());
+    const flaggedDupe = tags.some((tag) => isDupeName(tag.name));
+    const hearted = rating != null && Number(rating) >= 60;
+    const files = (scene && scene.files) || [];
+    const title = scene
+      ? scene.title ||
+        String((files[0] || {}).path || "").split("/").pop().replace(/\.[a-z0-9]{2,5}$/i, "") ||
+        "Scene " + scene.id
+      : "";
+
+    const patch = (change) => {
+      if (onChanged && scene) onChanged(scene.id, change);
+    };
+
+    async function toggleFlag(kind) {
+      if (!scene || busy) return;
+      const on = kind === "delete" ? flaggedDelete : flaggedDupe;
+      setBusy(kind);
+      setError("");
+      try {
+        if (on) {
+          const drop = tags
+            .filter((tag) =>
+              kind === "delete"
+                ? String(tag.name || "").toLowerCase() === tagName.toLowerCase()
+                : isDupeName(tag.name)
+            )
+            .map((tag) => String(tag.id));
+          await removeSceneTags(scene.id, drop);
+          const next = tags.filter((tag) => drop.indexOf(String(tag.id)) < 0);
+          setTags(next);
+          patch({ tags: next });
+        } else {
+          const id = kind === "delete" ? await ensureFlagTag(tagName) : await ensureDupeTag();
+          const name = kind === "delete" ? tagName : "_DuplicateMarkForDeletion";
+          await addSceneTags(scene.id, [String(id)]);
+          const next = tags.concat([{ id: String(id), name }]);
+          setTags(next);
+          patch({ tags: next });
+        }
+        buzz(14);
+      } catch (err) {
+        setError("Stash refused the change.");
+      }
+      setBusy("");
+    }
+
+    async function toggleHeart() {
+      if (!scene || busy) return;
+      const next = hearted ? null : 100;
+      setBusy("heart");
+      setError("");
+      try {
+        await setSceneRating(scene.id, next);
+        setRating(next);
+        patch({ rating100: next });
+        buzz(12);
+      } catch (err) {
+        setError("Stash refused the change.");
+      }
+      setBusy("");
+    }
+
+    const row = (key, icon, label, hint, onClick, on) =>
+      h(
+        "button",
+        {
+          key,
+          type: "button",
+          className: "stk-actionrow" + (on ? " stk-actionrow-on" : ""),
+          role: "menuitemcheckbox",
+          "aria-checked": on ? "true" : "false",
+          disabled: !!busy,
+          onClick,
+        },
+        h(Icon, { name: icon, size: 20, filled: icon === "heart" && !!on }),
+        h("span", null, label),
+        h("small", null, hint)
+      );
+
+    return h(
+      Dialog,
+      {
+        className: "stk-menu-sheet stk-scene-sheet",
+        onClose: close,
+        sheetRef: dialogRef,
+        head: h(
+          React.Fragment,
+          null,
+          h("h1", { className: "stk-sheet-title" }, title),
+          h(
+            "button",
+            { className: "stk-sheet-close", type: "button", onClick: close, "aria-label": "Close" },
+            h(Icon, { name: "x", size: 18 })
+          )
+        ),
+      },
+      h(
+        "p",
+        { className: "stk-scene-meta" },
+        [
+          files.length > 1 ? files.length + " files" : "",
+          files[0] && files[0].width ? files[0].width + "\u00d7" + files[0].height : "",
+          sceneBytes(scene) ? fmtBytes(sceneBytes(scene)) : "",
+          files[0] && files[0].duration ? fmtTime(files[0].duration) : "",
+        ]
+          .filter(Boolean)
+          .join(" \u00b7 ")
+      ),
+      h(
+        "div",
+        { className: "stk-menu-body", role: "menu", "aria-label": "Scene options" },
+        row(
+          "heart",
+          "heart",
+          hearted ? "Remove favorite" : "Favorite",
+          hearted ? "rating 100 in Stash \u2014 tap to clear" : "rating 100 in Stash",
+          toggleHeart,
+          hearted
+        ),
+        row(
+          "flag",
+          "flag",
+          flaggedDelete ? "Unflag for Deletion" : "Flag for Deletion",
+          flaggedDelete ? tagName + " \u2014 tap to remove" : "tag " + tagName,
+          () => toggleFlag("delete"),
+          flaggedDelete
+        ),
+        row(
+          "dupe",
+          "dupe",
+          flaggedDupe ? "Unflag as Duplicate" : "Flag as Duplicate",
+          flaggedDupe ? "tap to remove" : "_DuplicateMarkForDeletion",
+          () => toggleFlag("dupe"),
+          flaggedDupe
+        ),
+        row(
+          "files",
+          "info",
+          filesOpen ? "Hide files" : "Show files",
+          files.length > 1 ? files.length + " copies \u2014 which one to keep" : "path, size and resolution",
+          () => setFilesOpen(!filesOpen),
+          filesOpen
+        ),
+        filesOpen &&
+          h(
+            "div",
+            { className: "stk-filerows" },
+            files.map((file, at) =>
+              h(
+                "div",
+                { key: "f" + at, className: "stk-filerow" },
+                h("b", null, at + 1 + ". " + String(file.path || "").split("/").pop()),
+                h("div", { className: "stk-filerow-path" }, file.path || ""),
+                h(
+                  "div",
+                  { className: "stk-filerow-meta" },
+                  [
+                    file.width ? file.width + "\u00d7" + file.height : "",
+                    file.size ? fmtBytes(file.size) : "",
+                    file.duration ? fmtTime(file.duration) : "",
+                    file.video_codec ? file.video_codec : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" \u00b7 ")
+                )
+              )
+            )
+          ),
+        h(
+          "a",
+          {
+            key: "stash",
+            className: "stk-actionrow",
+            role: "menuitem",
+            href: stashUrl("/scenes/" + (scene ? scene.id : "")),
+            target: "_blank",
+            rel: "noopener noreferrer",
+          },
+          h(Icon, { name: "stash", size: 20 }),
+          h("span", null, "Open in Stash"),
+          h("small", null, "the scene's own page")
+        )
+      ),
+      error ? h("p", { className: "stk-pmenu-note stk-pmenu-note-err" }, error) : null
+    );
   }
 
   /* Stash groups scenes by perceptual hash. Keep the largest file of each group
@@ -10431,6 +12607,106 @@ void main() {
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
     return { tagged: done, groups: groups.length, scanned: groups.reduce((n, g) => n + (g ? g.length : 0), 0) };
+  }
+
+  /* A folder is a place on disk, not a person. This writes the entity the folder
+     stands for and attaches every scene under it in ONE bulk call, which is the
+     only way to turn "SomeSiteRip/Whatever" into a real performer or studio
+     without leaving the app for Stash's own UI. */
+  function FolderPromoteSheet({ kind, folder, ids, onClose, onDone }) {
+    const dialogRef = useDialog(true, onClose);
+    const isStudio = kind === "studio";
+    const label = isStudio ? "studio" : "performer";
+    const base = String(folder || "").replace(/\/+$/, "").split("/").filter(Boolean).pop() || "";
+    /* a folder name is a download artefact more often than a person's name, so
+       it is a starting point the user can edit, never a value written blind */
+    const [name, setName] = useState(base);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState("");
+    const sceneIds = (ids || []).map(String);
+
+    async function create() {
+      const clean = name.trim();
+      if (!clean || busy) return;
+      setBusy(true);
+      setError("");
+      try {
+        const made = await gql(
+          `mutation StashTokMakeEntity($name: String!) {
+             ${label}Create(input: { name: $name }) { id name }
+           }`,
+          { name: clean }
+        );
+        const row = made && made[label + "Create"];
+        if (!row || !row.id) throw new Error("Stash refused the create");
+        if (sceneIds.length) {
+          const attach = isStudio
+            ? "studio_id: $entity"
+            : "performer_ids: { ids: [$entity], mode: ADD }";
+          await gql(
+            `mutation StashTokAttachFolder($ids: [ID!]!, $entity: ID!) {
+               bulkSceneUpdate(input: { ids: $ids, ${attach} }) { id }
+             }`,
+            { ids: sceneIds, entity: String(row.id) }
+          );
+        }
+        buzz(20);
+        if (onDone) onDone(row, sceneIds.length);
+      } catch (err) {
+        setError("Stash refused it: " + String((err && err.message) || err) + " — nothing was created.");
+        setBusy(false);
+      }
+    }
+
+    return h(
+      Dialog,
+      {
+        className: "stk-menu-sheet stk-promote-sheet",
+        onClose,
+        sheetRef: dialogRef,
+        head: h(
+          React.Fragment,
+          null,
+          h("h1", { className: "stk-sheet-title" }, "Create " + label + " from folder"),
+          h(
+            "button",
+            { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+            h(Icon, { name: "x", size: 18 })
+          )
+        ),
+      },
+      h("p", { className: "stk-ptags-path" }, String(folder || "")),
+      h("h4", { className: "stk-promote-label" }, isStudio ? "Studio name" : "Performer name"),
+      h("input", {
+        className: "stk-field stk-promote-input",
+        value: name,
+        type: "text",
+        autoFocus: true,
+        spellCheck: false,
+        onChange: (event) => setName(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key === "Enter") create();
+        },
+      }),
+      h(
+        "p",
+        { className: "stk-pmenu-note" },
+        sceneIds.length
+          ? sceneIds.length + " scenes in this folder get attached to it."
+          : "No scenes are loaded for this folder yet — the " + label + " is created empty."
+      ),
+      error ? h("p", { className: "stk-pmenu-note stk-pmenu-note-err" }, error) : null,
+      h(
+        "div",
+        { className: "stk-sheet-actions" },
+        h(
+          "button",
+          { type: "button", className: "stk-btn stk-btn-go", disabled: busy || !name.trim(), onClick: create },
+          busy ? "Creating…" : "Create " + label
+        ),
+        h("button", { type: "button", className: "stk-btn", disabled: busy, onClick: onClose }, "Cancel")
+      )
+    );
   }
 
   /* ------------------------------------------------------------------ */
@@ -11128,7 +13404,9 @@ void main() {
             })
         )
       ),
-      h("button", { className: "stk-img-close", onPointerDown: stopPointer, onClick: onClose, "aria-label": "Close" }, h(Icon, { name: "chevron", size: 22 })),
+      /* a down chevron, not a back arrow: closing a photo returns to the grid
+         below it, which is what the glyph is saying */
+      h("button", { className: "stk-img-close", onPointerDown: stopPointer, onClick: onClose, "aria-label": "Close" }, h(Icon, { name: "chevronDown", size: 22 })),
       h(
         "button",
         {
@@ -11151,7 +13429,8 @@ void main() {
           },
           zoom > 2.01 ? "2×" : "4×"
         ),
-      list.length > 1 && h("div", { className: "stk-img-count" }, pos + 1 + " / " + list.length)
+      /* the "4 / 100" counter is gone: it named a position nobody acts on, and it
+         sat on top of the picture */
     );
   }
 
@@ -11205,14 +13484,223 @@ void main() {
      rebuilt itself from a fresh query and a swipe left the grid's order entirely. */
   let gridPlay = null;
 
-  function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, onMenu, prefs, favoritesOnly }) {
-    /* this page gets no desktop prop, so it asks the window itself when the
-       icon and the caret should behave as one control */
-    const wideScreen = () => {
-      if (typeof window === "undefined") return false;
-      if (isTablet()) return window.innerWidth >= 700;
-      return window.matchMedia("(min-width: 900px)").matches;
+  /* ------------------------------------------------------- performer tags *
+   * The same chip vocabulary the tag sheet uses, cut down to the two rows that
+   * describe a person — ethnicity, then body — with a + that opens another row
+   * and an autocompleting field. Save writes only the difference against what
+   * the performer already carried, and can push the same tags onto every scene
+   * in their folder in one bulk update. */
+  function PerformerTagsSheet({ performer, path, sceneIds, onClose, onSaved }) {
+    const base = tagLists(null);
+    const [picked, setPicked] = useState(() => {
+      const set = {};
+      ((performer && performer.tags) || []).forEach((tag) => {
+        set[String(tag.name).toLowerCase()] = { name: tag.name, id: tag.id };
+      });
+      return set;
+    });
+    /* "+" rows: each is its own field, so two extra tags can be typed at once */
+    const [extraRows, setExtraRows] = useState([]);
+    const [applyScenes, setApplyScenes] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [err, setErr] = useState("");
+
+    const vocabulary = [];
+    const seenNames = {};
+    [base.ethnicity, base.body, base.positions, base.fetish].forEach((list) => {
+      (list || []).forEach((name) => {
+        const key = String(name).toLowerCase();
+        if (seenNames[key]) return;
+        seenNames[key] = true;
+        vocabulary.push(String(name));
+      });
+    });
+
+    const toggle = (name) => {
+      const key = String(name).toLowerCase();
+      setPicked((cur) => {
+        const next = Object.assign({}, cur);
+        if (next[key]) delete next[key];
+        else next[key] = { name };
+        return next;
+      });
     };
+
+    const row = (title, names) =>
+      h(
+        "div",
+        { className: "stk-ptags-row", key: title },
+        h("span", { className: "stk-ptags-label" }, title),
+        h(
+          "div",
+          { className: "stk-ptags-chips" },
+          names.map((name) =>
+            h(
+              "button",
+              {
+                key: name,
+                type: "button",
+                className: "stk-attrchip" + (picked[String(name).toLowerCase()] ? " stk-on" : ""),
+                onClick: () => toggle(name),
+              },
+              h("span", { className: "stk-attrchip-name" }, name)
+            )
+          )
+        )
+      );
+
+    const addRow = (rowState) => {
+      const typed = String(rowState.draft || "").trim();
+      const matches = typed
+        ? vocabulary.filter((name) => name.toLowerCase().includes(typed.toLowerCase())).slice(0, 8)
+        : [];
+      return h(
+        "div",
+        { className: "stk-ptags-row stk-ptags-row-add", key: rowState.id },
+        h(
+          "div",
+          { className: "stk-ptags-add" },
+          h("input", {
+            className: "stk-ptags-input",
+            placeholder: "Add a tag…",
+            value: rowState.draft,
+            autoFocus: true,
+            onChange: (event) => {
+              const value = event.target.value;
+              setExtraRows((cur) => cur.map((row2) => (row2.id === rowState.id ? Object.assign({}, row2, { draft: value }) : row2)));
+            },
+            onKeyDown: (event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              const name = typed || (matches[0] || "");
+              if (!name) return;
+              setPicked((cur) => Object.assign({}, cur, { [name.toLowerCase()]: { name } }));
+              setExtraRows((cur) => cur.map((row2) => (row2.id === rowState.id ? Object.assign({}, row2, { draft: "" }) : row2)));
+            },
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              className: "stk-ptags-x",
+              title: "Remove this row",
+              onClick: () => setExtraRows((cur) => cur.filter((row2) => row2.id !== rowState.id)),
+            },
+            h(Icon, { name: "x", size: 14 })
+          )
+        ),
+        matches.length
+          ? h(
+              "div",
+              { className: "stk-ptags-suggest" },
+              matches.map((name) =>
+                h(
+                  "button",
+                  {
+                    key: name,
+                    type: "button",
+                    className: "stk-attrchip" + (picked[name.toLowerCase()] ? " stk-on" : ""),
+                    onClick: () => {
+                      toggle(name);
+                      setExtraRows((cur) => cur.map((row2) => (row2.id === rowState.id ? Object.assign({}, row2, { draft: "" }) : row2)));
+                    },
+                  },
+                  h("span", { className: "stk-attrchip-name" }, name)
+                )
+              )
+            )
+          : null
+      );
+    };
+
+    async function save() {
+      setBusy(true);
+      setErr("");
+      try {
+        const wanted = Object.keys(picked).map((key) => picked[key]).filter(Boolean);
+        const cache = {};
+        const ids = [];
+        for (const entry of wanted) {
+          /* an id we already had; otherwise resolve the name, creating the tag in
+             Stash the first time it is used anywhere in this app */
+          ids.push(entry.id ? String(entry.id) : await ensureTagId(entry.name, cache));
+        }
+        const existing = new Set(((performer && performer.tags) || []).map((tag) => String(tag.id)));
+        const added = ids.filter((id) => !existing.has(String(id)));
+        if (added.length && performer && performer.id) {
+          await addPerformerTags(performer.id, added);
+        }
+        if (applyScenes && ids.length && sceneIds && sceneIds.length) {
+          await gql(
+            `mutation StashTokTagScenes($ids: [ID!]!, $tags: [ID!]!) {
+              bulkSceneUpdate(input: { ids: $ids, tag_ids: { ids: $tags, mode: ADD } }) { id }
+            }`,
+            { ids: sceneIds.map(String), tags: ids.map(String) }
+          );
+        }
+        if (onSaved) onSaved(ids.length);
+        onClose();
+      } catch (error) {
+        setErr(String(error.message || error));
+      }
+      setBusy(false);
+    }
+
+    return h(
+      Dialog,
+      {
+        className: "stk-ptags-sheet",
+        onClose,
+        head: h(
+          React.Fragment,
+          null,
+          h("h1", { className: "stk-sheet-title" }, performer && performer.name ? performer.name : "Performer"),
+          h(
+            "button",
+            { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+            h(Icon, { name: "x", size: 18 })
+          )
+        ),
+      },
+      path ? h("p", { className: "stk-ptags-path" }, path) : null,
+      h(
+        "label",
+        { className: "stk-ptags-scenes" },
+        h("input", {
+          type: "checkbox",
+          checked: applyScenes,
+          onChange: (event) => setApplyScenes(event.target.checked),
+        }),
+        h("span", null, "Tag every scene in this folder" + (path ? " (" + path + ")" : ""))
+      ),
+      row("Ethnicity", base.ethnicity),
+      row("Body tags", base.body),
+      extraRows.map(addRow),
+      h(
+        "button",
+        {
+          type: "button",
+          className: "stk-ptags-plus",
+          onClick: () => setExtraRows((cur) => cur.concat([{ id: "extra" + (cur.length + 1) + "-" + Date.now(), draft: "" }])),
+        },
+        h(Icon, { name: "plus", size: 15 }),
+        " Add another tag"
+      ),
+      err ? h("p", { className: "stk-pmenu-note stk-pmenu-note-err" }, err) : null,
+      h(
+        "div",
+        { className: "stk-ptags-actions" },
+        h("button", { type: "button", className: "stk-btn stk-btn-ghost", onClick: onClose }, "Cancel"),
+        h(
+          "button",
+          { type: "button", className: "stk-btn stk-btn-primary", disabled: busy, onClick: save },
+          busy ? "Saving…" : "Save tags"
+        )
+      )
+    );
+  }
+
+  function PerformerProfile({ performerId, folder, onBack, onPlay, onOpenTag, onMenu, prefs, favoritesOnly }) {
     /* one view for both: a performer record, or a bare folder standing in for one */
     const isFolder = !!folder;
     const profileKey = isFolder ? "folder:" + folder : performerId;
@@ -11257,6 +13745,16 @@ void main() {
     const [photoAction, setPhotoAction] = useState(null);
     /* the portrait crop step: the actions sheet closes, this opens */
     const [cropPhoto, setCropPhoto] = useState(null);
+    /* the header's options button: this performer's own actions, not the app
+       drawer. The drawer carries the same two, but reaching them meant opening a
+       navigation pane to find one item. */
+    const [pmenu, setPmenu] = useState(false);
+    /* the performer tag sheet, opened from that menu */
+    const [ptags, setPtags] = useState(false);
+    /* long-press on a grid tile: this clip's flags, heart and file list */
+    const [sceneAction, setSceneAction] = useState(null);
+    /* a folder page can become the record it stands for (see FolderPromoteSheet) */
+    const [promote, setPromote] = useState(null);
     async function commitCrop(dataUrl) {
       const pending = cropPhoto;
       setCropPhoto(null);
@@ -11279,6 +13777,22 @@ void main() {
       }
     }
     const photoTileProps = usePhotoHold(setPhotoAction);
+    /* the same 500 ms hold on a scene tile; a fired hold swallows the tap, so
+       the clip does not start playing under the sheet */
+    const sceneTileProps = usePhotoHold(setSceneAction);
+
+    /* a tile carries its flags, so a marked scene is visible without opening it */
+    function tileFlags(scene) {
+      const flag = sceneHasFlag(scene, (prefs && prefs.flagTag) || FLAG_TAG_FALLBACK);
+      const dupe = sceneHasDupeTag(scene);
+      if (!flag && !dupe) return null;
+      return h(
+        "span",
+        { className: "stk-tile-flags" },
+        flag ? h("span", { key: "d", className: "stk-tile-flag" }, "FLAG") : null,
+        dupe ? h("span", { key: "u", className: "stk-tile-flag stk-tile-dupemark" }, "DUP") : null
+      );
+    }
     /* the page carries no menu of its own: the drawer holds this performer's
        actions, and the two that need this component's state arrive as events */
     useEffect(() => {
@@ -11296,6 +13810,8 @@ void main() {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     const [dupes, setDupes] = useState(null);
+    /* the DupFileManager task's state: it runs in Stash, not here */
+    const [dupeRun, setDupeRun] = useState(null);
     /* body & ethnicity attributes: a reviewed, manual sync across every scene
        of this performer. Nothing here runs on its own — a scene tag never
        propagates without the confirmation on this panel. */
@@ -11548,6 +14064,7 @@ void main() {
           findPerformer(id: $id) {
             id name alias_list image_path scene_count image_count gallery_count o_counter rating100 favorite
             birthdate country ethnicity fake_tits height_cm measurements details urls
+            tags { id name }
           }
         }`,
         { id: performerId }
@@ -11591,7 +14108,9 @@ void main() {
        can say a number instead of "some" */
     useEffect(() => {
       let alive = true;
-      if (!dupeTags.length) {
+      /* a folder page has no performer id: the count query would be sent with a
+         null ID and Stash answers 400 on every folder page open */
+      if (!dupeTags.length || !performerId) {
         setDupeHidden(0);
         return undefined;
       }
@@ -11628,7 +14147,7 @@ void main() {
                 findScenes(scene_filter: { path: { value: $p, modifier: INCLUDES } },
                            filter: { per_page: 200, page: $page, sort: $sort, direction: $dir }) {
                   count
-                  scenes { id title date rating100 studio { id name image_path } performers { id name } paths { stream screenshot preview vtt sprite } files { duration size width height } }
+                  scenes { id title date rating100 studio { id name image_path } performers { id name } paths { stream screenshot preview vtt sprite } files { duration size width height path } }
                 }
               }`,
               { p: folder, sort, dir: direction, page }
@@ -11675,6 +14194,7 @@ void main() {
                   performers { id name }
                   paths { stream screenshot preview vtt sprite }
                   files { duration size width height path }
+                  tags { id name }
                 }
               }
             }`,
@@ -11841,35 +14361,59 @@ void main() {
      * re-encodes. Read-only: it reports, it never deletes. */
     async function scanDuplicates() {
       if (isFolder) return;
-      setDupes({ busy: true, groups: [], scanned: 0, total: null });
+      setDupes({ busy: true, groups: [], scanned: 0, total: null, images: 0, scenes: 0 });
       const rows = [];
+      let imageCount = 0;
+      let sceneCount = 0;
       try {
-        let page = 1;
-        let total = null;
-        /* ids + file size only: 45k images is 45 small responses, not 45 large ones.
-           Thumbnails are fetched afterwards, for the handful of sets that matter. */
-        for (;;) {
-          const data = await gql(
-            `query StashTokDupeScan($id: ID!, $page: Int!) {
-              findImages(image_filter: { performers: { value: [$id], modifier: INCLUDES } },
-                         filter: { per_page: 1000, page: $page }) {
-                count
-                images { id files { size width height } }
-              }
-            }`,
-            { id: performerId, page }
-          );
-          const pageRows = (data.findImages && data.findImages.images) || [];
-          total = data.findImages ? data.findImages.count : 0;
-          rows.push.apply(rows, pageRows);
-          setDupes({ busy: true, groups: [], scanned: rows.length, total });
-          if (!pageRows.length || rows.length >= (total || 0) || page >= 200) break;
-          page += 1;
+        /* Images AND scenes. A performer page is mostly video, and a scan that
+           only looked at images reported "no duplicates" on a library full of
+           them — the same clip filed twice is a scene, not a picture. */
+        for (const kind of ["images", "scenes"]) {
+          let page = 1;
+          let total = null;
+          for (;;) {
+            const data =
+              kind === "images"
+                ? await gql(
+                    `query StashTokDupeScanImg($id: ID!, $page: Int!) {
+                      findImages(image_filter: { performers: { value: [$id], modifier: INCLUDES } },
+                                 filter: { per_page: 1000, page: $page }) {
+                        count
+                        images { id files { size width height } }
+                      }
+                    }`,
+                    { id: performerId, page }
+                  )
+                : await gql(
+                    `query StashTokDupeScanScene($id: ID!, $page: Int!) {
+                      findScenes(scene_filter: { performers: { value: [$id], modifier: INCLUDES } },
+                                 filter: { per_page: 1000, page: $page }) {
+                        count
+                        scenes { id files { size width height } }
+                      }
+                    }`,
+                    { id: performerId, page }
+                  );
+            const found = kind === "images" ? data.findImages : data.findScenes;
+            const pageRows = (found && (found.images || found.scenes)) || [];
+            total = found ? found.count : 0;
+            pageRows.forEach((row) => {
+              rows.push(Object.assign({ kind }, row));
+            });
+            if (kind === "images") imageCount = rows.length;
+            else sceneCount = rows.filter((row) => row.kind === "scenes").length;
+            setDupes({ busy: true, groups: [], scanned: rows.length, total: null, images: imageCount, scenes: sceneCount });
+            if (!pageRows.length || page >= 200) break;
+            if (page * 1000 >= (total || 0)) break;
+            page += 1;
+          }
         }
         const buckets = {};
         rows.forEach((row) => {
           const file = (row.files && row.files[0]) || {};
           if (!file.size) return;
+          /* size + dimensions: byte-identical output from the same source file */
           const key = file.size + ":" + (file.width || 0) + "x" + (file.height || 0);
           (buckets[key] = buckets[key] || []).push(row);
         });
@@ -11878,32 +14422,164 @@ void main() {
           .filter((group) => group.length > 1)
           .sort((a, b) => b.length - a.length)
           .slice(0, 100);
-        /* one more query gives the copies somewhere to be looked at */
-        const ids = [];
-        groups.forEach((group) => group.forEach((row) => ids.push(row.id)));
-        if (ids.length) {
+        /* one more query per kind gives the copies somewhere to be looked at */
+        const imageIds = [];
+        const sceneIds = [];
+        groups.forEach((group) =>
+          group.forEach((row) => (row.kind === "scenes" ? sceneIds : imageIds).push(row.id))
+        );
+        const byId = {};
+        if (imageIds.length) {
           const data = await gql(
             `query StashTokDupeThumbs($ids: [ID!]!) {
               findImages(ids: $ids) { images { id title paths { thumbnail image } } }
             }`,
-            { ids: ids.slice(0, 800) }
+            { ids: imageIds.slice(0, 800) }
           );
-          const byId = {};
           ((data.findImages && data.findImages.images) || []).forEach((row) => {
-            byId[String(row.id)] = row;
+            byId["i" + row.id] = row;
           });
-          groups = groups.map((group) =>
-            group.map((row) => {
-              const detail = byId[String(row.id)];
-              return detail ? Object.assign({}, row, { title: detail.title, paths: detail.paths }) : row;
-            })
-          );
         }
-        setDupes({ busy: false, groups, scanned: rows.length, total });
+        if (sceneIds.length) {
+          const data = await gql(
+            `query StashTokDupeSceneThumbs($ids: [ID!]!) {
+              findScenes(ids: $ids) { scenes { id title paths { screenshot } } }
+            }`,
+            { ids: sceneIds.slice(0, 800) }
+          );
+          ((data.findScenes && data.findScenes.scenes) || []).forEach((row) => {
+            byId["s" + row.id] = { id: row.id, title: row.title, paths: { thumbnail: row.paths && row.paths.screenshot } };
+          });
+        }
+        groups = groups.map((group) =>
+          group.map((row) => {
+            const detail = byId[(row.kind === "scenes" ? "s" : "i") + row.id];
+            return detail ? Object.assign({}, row, { title: detail.title, paths: detail.paths }) : row;
+          })
+        );
+        setDupes({ busy: false, groups, scanned: rows.length, total: null, images: imageCount, scenes: sceneCount });
       } catch (err) {
-        setDupes({ busy: false, groups: [], scanned: rows.length, total: null, error: String(err.message || err) });
+        setDupes({
+          busy: false, groups: [], scanned: rows.length, total: null,
+          images: imageCount, scenes: sceneCount,
+          error: String(err.message || err),
+        });
       }
     }
+
+    /* Ask Stash itself to walk this performer's folders: new files appear, and
+       covers/previews/sprites are regenerated for anything missing them. This is
+       a real job in Stash's queue, not a request from this page, so the progress
+       comes from jobQueue — the panel can be closed while it runs. */
+    const [stashJob, setStashJob] = useState(null);
+    /* the covers-only job: its own state so a thumbnail run cannot overwrite the
+       scan row's progress */
+    const [thumbJob, setThumbJob] = useState(null);
+    const [stashError, setStashError] = useState("");
+    /* the header portrait, opened big: the same sheet the cards use */
+    const [headPhoto, setHeadPhoto] = useState(null);
+    /* the path written by the photo sheet, so the header repaints without a
+       refetch -- performerUpdate hands back a brand new blob */
+    const [coverPatch, setCoverPatch] = useState("");
+    function performerFolders() {
+      const seen = {};
+      (scenes || []).forEach((scene) => {
+        const file = (scene.files && scene.files[0]) || {};
+        const path = String(file.path || "");
+        if (!path) return;
+        const dir = path.slice(0, path.lastIndexOf("/"));
+        if (!dir || dir === ".") return;
+        seen[dir] = true;
+      });
+      return Object.keys(seen).slice(0, 12);
+    }
+    /* Thumbnails are Stash's scene covers. This is the second half of the scan
+       row: scanning only generates covers for files it has just added, so a
+       scene whose cover never arrived (or arrived black) needs this instead. */
+    async function generateThumbs() {
+      if (thumbJob && thumbJob.busy) return;
+      /* a folder page IS a path: it does not need its scenes to know where to
+         work, and the folder scene query carries file paths only for the grid */
+      const paths = isFolder && folder ? [String(folder)] : performerFolders();
+      if (!paths.length) {
+        setThumbJob({ busy: false, note: "No folder to work in — Stash has no file paths on these scenes.", error: true });
+        return;
+      }
+      setThumbJob({ busy: true, note: "asking Stash…" });
+      try {
+        const data = await gql(
+          `mutation StashTokGenThumbs($input: GenerateMetadataInput!) {
+             metadataGenerate(input: $input)
+           }`,
+          { input: { paths, covers: true, overwrite: true } }
+        );
+        const id = data && data.metadataGenerate;
+        setThumbJob({
+          busy: false,
+          note: "Stash is generating covers for " + paths.join(", ") + " — job " + (id || "?") + ", watch Ops.",
+        });
+      } catch (err) {
+        setThumbJob({ busy: false, note: "Stash refused: " + String((err && err.message) || err), error: true });
+      }
+    }
+
+    async function scanForMoreFiles() {
+      setStashError("");
+      const paths = performerFolders();
+      if (!paths.length) {
+        setStashError("No folder to scan for this performer — Stash has no file paths on their scenes.");
+        return;
+      }
+      setStashJob({ status: "RUNNING", progress: 0, description: "starting" });
+      try {
+        const data = await gql(
+          `mutation StashTokScanFolder($input: ScanMetadataInput!) { metadataScan(input: $input) }`,
+          {
+            input: {
+              paths,
+              rescan: false,
+              scanGenerateCovers: true,
+              scanGeneratePreviews: true,
+              scanGenerateSprites: true,
+              scanGenerateThumbnails: true,
+              scanGenerateImagePreviews: true,
+              scanGeneratePhashes: false,
+            },
+          }
+        );
+        setStashJob({ id: data.metadataScan, status: "RUNNING", progress: 0, description: "scanning " + paths.length + " folder" + (paths.length === 1 ? "" : "s") });
+      } catch (err) {
+        setStashJob(null);
+        setStashError(String(err.message || err));
+      }
+    }
+    useEffect(() => {
+      const id = stashJob && stashJob.id;
+      if (!id) return undefined;
+      let alive = true;
+      let timer = 0;
+      const tick = async () => {
+        try {
+          const data = await gql(
+            `query StashTokJob($id: ID!) { findJob(input: { id: $id }) { id status progress description } }`,
+            { id }
+          );
+          const job = data && data.findJob;
+          if (!alive || !job) return;
+          setStashJob(job);
+          if (job.status === "FINISHED" || job.status === "FAILED" || job.status === "CANCELLED") return;
+        } catch (err) {
+          /* a dropped poll is not a failed scan */
+        }
+        if (alive) timer = window.setTimeout(tick, 1500);
+      };
+      timer = window.setTimeout(tick, 600);
+      return () => {
+        alive = false;
+        window.clearTimeout(timer);
+      };
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [stashJob && stashJob.id]);
 
     /* the markers tab can disappear once the count lands (this performer has none);
        if it was the open tab, fall back to the scenes grid */
@@ -11961,7 +14637,7 @@ void main() {
       return h("div", { className: "stk-page" }, h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" })));
     }
 
-    const cover = rel(performer.image_path);
+    const cover = rel(coverPatch || performer.image_path);
     const goImages = () => { setTab("images"); setMedia("images"); };
     const goMarkers = () => { setTab("markers"); setMedia("videos"); };
     const goScenes = () => { setTab("scenes"); setMedia("videos"); };
@@ -12009,7 +14685,7 @@ void main() {
     /* the strip under the counts: ethnicity | country | natural-or-fake */
     const metaLine = isFolder
       ? ""
-      : [performer.ethnicity, performer.country, performer.fake_tits]
+      : [performer.ethnicity, performer.fake_tits]
           .map((value) => String(value || "").trim())
           .filter(Boolean)
           .join(" | ");
@@ -12173,7 +14849,7 @@ void main() {
         `mutation StashTokRunTask($p: ID!, $t: String!, $a: Map, $d: String) {
           runPluginTask(plugin_id: $p, task_name: $t, args_map: $a, description: $d)
         }`,
-        { p: "stashTok", t: "TagSync", a: args, d: description }
+        { p: "stashtok", t: "TagSync", a: args, d: description }
       );
       const id = (data && data.runPluginTask) || "";
       setAttrJob({ id: String(id), progress: 0, label: payload.label, description, startedAt: Date.now(), samples: [{ t: Date.now(), p: 0 }], eta: null });
@@ -12433,6 +15109,14 @@ void main() {
     profileActions.stashLink = stashLink || "";
     profileActions.folder = !isFolder && handleText ? String(handleText) : "";
     profileActions.folderProfile = !!isFolder;
+    /* the path this performer's files live in: shown beside the scan row, and
+       used by the tag sheet to name the folder it would tag */
+    const folderPath = isFolder ? String(folder || "") : (performerFolders()[0] || "");
+    /* scenes that carry more than one file: the duplicates the icon reports */
+    const folderBase = String(folder || "").replace(/\/+$/, "").split("/").filter(Boolean).pop() || "";
+    const dupeVideoCount = isFolder
+      ? 0
+      : (scenes || []).filter((scene) => ((scene.files || []).length > 1)).length;
 
     function openScene(scene) {
       lastOpenedSceneId = String(scene.id);
@@ -12516,12 +15200,215 @@ void main() {
           { className: "stk-phead-name" + (titleStuck ? " stk-show" : "") },
           performer.name || (folder ? "Folder" : "Performer")
         ),
+        /* a scene holding more than one file is a duplicate on disk — say so at the
+           top of the page, where the rest of this performer's state is reported */
+        dupeVideoCount > 0 &&
+          h(
+            "button",
+            {
+              className: "stk-phead-dupe",
+              title: dupeVideoCount + " scene" + (dupeVideoCount === 1 ? "" : "s") + " filed more than once",
+              "aria-label": "Duplicates found",
+              onClick: () => window.dispatchEvent(new CustomEvent("stashtok-profile-action", { detail: "dupes" })),
+            },
+            h(Icon, { name: "dupe", size: 16 }),
+            h("span", null, dupeVideoCount)
+          ),
         h(
           "button",
-          { className: "stk-phead-more", onClick: () => onMenu && onMenu(), title: "Options", "aria-label": "Options", "aria-haspopup": "menu" },
+          { className: "stk-phead-more" + (pmenu ? " stk-phead-more-on" : ""), onClick: () => setPmenu(true), title: "Options", "aria-label": "Options", "aria-haspopup": "menu", "aria-expanded": pmenu ? "true" : "false" },
           h(Icon, { name: "more", size: 20 })
         )
       ),
+      pmenu &&
+        h(
+          Dialog,
+          {
+            className: "stk-menu-sheet",
+            onClose: () => setPmenu(false),
+            head: h(
+              React.Fragment,
+              null,
+              h("h1", { className: "stk-sheet-title" }, performer.name || (folder ? "Folder" : "Performer")),
+              h(
+                "button",
+                { className: "stk-sheet-close", type: "button", onClick: () => setPmenu(false), "aria-label": "Close" },
+                h(Icon, { name: "x", size: 18 })
+              )
+            ),
+          },
+          h(
+            "div",
+            { className: "stk-menu-body", role: "menu", "aria-label": "Performer options" },
+              /* A folder page is a path with scenes under it; these two turn it
+                 into the record it actually is. A site rip is a studio, one
+                 person's folder is a performer. */
+              isFolder &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow",
+                    role: "menuitem",
+                    onClick: () => {
+                      setPmenu(false);
+                      setPromote({ kind: "performer" });
+                    },
+                  },
+                  h(Icon, { name: "user", size: 20 }),
+                  h("span", null, "Create performer from folder"),
+                  h("small", null, folderBase || "this folder is one person")
+                ),
+              isFolder &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow",
+                    role: "menuitem",
+                    onClick: () => {
+                      setPmenu(false);
+                      setPromote({ kind: "studio" });
+                    },
+                  },
+                  h(Icon, { name: "tag", size: 20 }),
+                  h("span", null, "Create studio from folder"),
+                  h("small", null, "a site rip is a studio")
+                ),
+              !isFolder &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow",
+                    role: "menuitem",
+                    disabled: Boolean(stashJob && stashJob.id && stashJob.status === "RUNNING"),
+                    onClick: scanForMoreFiles,
+                  },
+                  h(Icon, { name: "search", size: 20 }),
+                  h("span", null, "Scan for Updates"),
+                  h(
+                    "small",
+                    null,
+                    stashJob && stashJob.id && stashJob.status === "RUNNING"
+                      ? "Stash is working · " + (Math.round(Number(stashJob.progress) || 0)) + "%"
+                      : folderPath || "Stash: new scenes, covers & previews"
+                  )
+                ),
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "stk-actionrow",
+                  role: "menuitem",
+                  disabled: Boolean(thumbJob && thumbJob.busy),
+                  onClick: generateThumbs,
+                },
+                h(Icon, { name: "image", size: 20 }),
+                h("span", null, "Generate thumbnails"),
+                h("small", null, thumbJob ? thumbJob.note : "re-render the cover of every scene in this folder")
+              ),
+              !isFolder &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow",
+                    role: "menuitem",
+                    onClick: () => {
+                      setPmenu(false);
+                      window.dispatchEvent(new CustomEvent("stashtok-profile-action", { detail: "dupes" }));
+                    },
+                  },
+                  h(Icon, { name: "dupe", size: 20 }),
+                  h("span", null, "Detect Duplicates"),
+                  h("small", null, "finds the same clip filed twice")
+                ),
+              /* the same switch the "N duplicate scenes hidden" banner offers, kept
+                 with the other duplicate controls so the page has one place for them */
+              !isFolder &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow" + (showDupes ? " stk-actionrow-on" : ""),
+                    role: "menuitemcheckbox",
+                    "aria-checked": showDupes ? "true" : "false",
+                    onClick: () => {
+                      setShowDupes(!showDupes);
+                      setPmenu(false);
+                    },
+                  },
+                  h(Icon, { name: showDupes ? "check" : "dupe", size: 20 }),
+                  h("span", null, showDupes ? "Hide duplicates" : "Show duplicates"),
+                  h(
+                    "small",
+                    null,
+                    showDupes
+                      ? "on — duplicates are in the grid"
+                      : dupeHidden
+                      ? dupeHidden + " hidden"
+                      : "none hidden"
+                  )
+                ),
+              !isFolder && stashJob && stashJob.id && stashJob.status !== "RUNNING" &&
+                h(
+                  "p",
+                  { className: "stk-pmenu-note" },
+                  stashJob.status === "FINISHED"
+                    ? "Scan finished — new files and any missing covers or previews are in Stash."
+                    : "Scan " + String(stashJob.status || "").toLowerCase() + (stashJob.error ? ": " + stashJob.error : "")
+                ),
+              !isFolder && stashError ? h("p", { className: "stk-pmenu-note stk-pmenu-note-err" }, stashError) : null,
+              !isFolder &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow",
+                    role: "menuitem",
+                    onClick: () => {
+                      setPmenu(false);
+                      setPtags(true);
+                    },
+                  },
+                  h(Icon, { name: "tag", size: 20 }),
+                  h("span", null, "Add / Update Performer"),
+                  h("small", null, folderPath || "ethnicity, body tags and more")
+                ),
+              stashLink &&
+                h(
+                  "button",
+                  {
+                    type: "button",
+                    className: "stk-actionrow",
+                    role: "menuitem",
+                    onClick: () => {
+                      setPmenu(false);
+                      window.open(stashLink, "_blank", "noopener");
+                    },
+                  },
+                  h(Icon, { name: "stash", size: 20 }),
+                  h("span", null, "Open in Stash"),
+                  h("small", null, performer.name || "")
+                ),
+              null
+          )
+        ),
+      ptags &&
+        h(PerformerTagsSheet, {
+          performer,
+          path: folderPath,
+          sceneIds: (scenes || [])
+            .filter((scene) => {
+              const file = (scene.files && scene.files[0]) || {};
+              const path = String(file.path || "");
+              return !folderPath || path.indexOf(folderPath) === 0;
+            })
+            .map((scene) => scene.id),
+          onClose: () => setPtags(false),
+          onSaved: () => {},
+        }),
       /* the universal search, pre-scoped to this performer: only their media */
       pageSearch &&
         h(SearchPanel, {
@@ -12539,10 +15426,30 @@ void main() {
             onPlay({ sceneId, startAt: startAt || 0, title, tab: "performers", sort });
           },
         }),
+      headPhoto &&
+        h(PerformerPhotoSheet, {
+          performer: headPhoto,
+          onClose: () => setHeadPhoto(null),
+          onPicked: (id, path) => {
+            if (path) setCoverPatch(path);
+          },
+        }),
       h(
         "div",
         { className: "stk-xhead" },
-        h("div", { className: "stk-avatar", style: { backgroundImage: `url("${cover}")` } }),
+        isFolder
+          ? h("div", { className: "stk-avatar", style: { backgroundImage: `url("${cover}")` } })
+          : h(
+              "button",
+              {
+                type: "button",
+                className: "stk-avatar stk-avatar-btn",
+                style: { backgroundImage: `url("${cover}")` },
+                title: "Profile photo",
+                "aria-label": "Profile photo of " + (performer.name || ""),
+                onClick: () => setHeadPhoto(performer),
+              }
+            ),
         h(
           "div",
           { className: "stk-xid" },
@@ -12550,8 +15457,26 @@ void main() {
             ? h("div", { className: "stk-xname" }, h("span", { className: "stk-fav-chip" }, "Favorites"))
             : null,
           /* the page's own title: it scrolls away and the sticky header's small
-             copy fades in to replace it, so the name is never lost */
-          h("h1", { className: "stk-xtitle", ref: titleRef }, performer.name || (folder ? "Folder" : "Performer")),
+             copy fades in to replace it, so the name is never lost.
+             The heart sits at the end of the name, where a follow button belongs,
+             instead of stranded in the action row. */
+          h(
+            "div",
+            { className: "stk-xnamerow" },
+            h("h1", { className: "stk-xtitle", ref: titleRef }, performer.name || (folder ? "Folder" : "Performer")),
+            h(
+              "button",
+              {
+                type: "button",
+                className: "stk-xfav stk-xfav-inline" + (performer.favorite ? " stk-xfav-on" : ""),
+                title: performer.favorite ? "Remove from favorites" : "Add to favorites",
+                "aria-label": "Favorite",
+                "aria-pressed": performer.favorite ? "true" : "false",
+                onClick: toggleFollow,
+              },
+              h(Icon, { name: "heart", size: 18, filled: !!performer.favorite })
+            )
+          ),
           /* one line, never two: "526 scenes, 0 images, 283 markers" -- each count
              still taps through to its own tab */
           h(
@@ -12571,12 +15496,23 @@ void main() {
               )
             )
           ),
-          /* ethnicity | country | natural-or-fake, then the links */
-          metaLine ? h("div", { className: "stk-xmeta" }, metaLine) : null,
-          links.length > 0
-            ? h(
+          /* the reel and the external links sit directly under the counts, inside
+             the identity column — not as a footer under the portrait */
+          h(
                 "div",
                 { className: "stk-xlinks" },
+                h(
+                  "a",
+                  {
+                    className: "stk-xlink stk-xlink-reel",
+                    href: reelHref(),
+                    target: "_blank",
+                    rel: "noopener noreferrer",
+                    title: "Play highlights from this library",
+                  },
+                  h(Icon, { name: "play", size: 13 }),
+                  " Highlight reel"
+                ),
                 links.map((link) =>
                   h(
                     "a",
@@ -12591,8 +15527,7 @@ void main() {
                     link.label
                   )
                 )
-              )
-            : null,
+              ),
           /* the way back in for this performer: duplicates stay hidden globally,
              but the page says so and offers to show them */
           dupeHidden > 0 && !showDupes && !(prefs && prefs.hideDuplicates === false)
@@ -12608,45 +15543,18 @@ void main() {
                 ` Performer has ${dupeHidden} duplicate scene${dupeHidden === 1 ? "" : "s"} hidden. Tap to unhide`
               )
             : null,
+          /* ethnicity | natural-or-fake. The country used to sit here too; it cost a
+             whole line of the identity column for a fact nobody browses by. */
+          metaLine ? h("div", { className: "stk-xmeta" }, metaLine) : null,
           /* folders are identified by their path; a performer is not. One clip filed
              under another site's folder was enough to label a person /SiteRip/NetVideoGirls,
              which is a statement about a download, not about them. */
           isFolder && handleText ? h("div", { className: "stk-xhandle" }, handleText) : null
         )
       ),
-      h(
-        "div",
-        { className: "stk-xbody" },
-        bioText ? h("div", { className: "stk-xbio" }, bioText) : null,
-        h(
-          "div",
-          { className: "stk-xactions" },
-          h(
-            "a",
-            {
-              className: "stk-xbtn stk-xbtn-primary",
-              href: reelHref(),
-              target: "_blank",
-              rel: "noopener noreferrer",
-              title: "Play highlights from this library",
-            },
-            h(Icon, { name: "play", size: 14 }),
-            "Highlight reel"
-          ),
-          h(
-            "button",
-            {
-              type: "button",
-              className: "stk-xfav" + (performer.favorite ? " stk-xfav-on" : ""),
-              title: performer.favorite ? "Remove from favorites" : "Add to favorites",
-              "aria-label": "Favorite",
-              "aria-pressed": performer.favorite ? "true" : "false",
-              onClick: toggleFollow,
-            },
-            h(Icon, { name: "heart", size: 19, filled: !!performer.favorite })
-          ),
-        )
-      ),
+      bioText
+        ? h("div", { className: "stk-xbody" }, h("div", { className: "stk-xbio" }, bioText))
+        : null,
 
       h(
         "div",
@@ -12664,18 +15572,29 @@ void main() {
               "button",
               {
                 className: tab === "scenes" && media === "videos" ? "stk-active" : "",
-                title: "Scenes — click for sort",
+                title: "Videos",
                 onClick: () => {
                   setTab("scenes");
                   setMedia("videos");
-                  /* desktop: the icon and the caret are one control, so tapping
-                     the icon is also how you change the sort */
-                  if (wideScreen()) setMenuKind(menuKind === "scenes" ? null : "scenes");
                 },
               },
               h(Icon, { name: "video", size: 21 }),
               h("span", { className: "stk-tab-label" }, "Videos")
             ),
+            /* the caret is its own control again, and only the active category has
+               one: the icon switches category, the caret opens that category's sort
+               and filters — on a phone too, which the desktop-only version did not */
+            tab === "scenes" && media === "videos" &&
+              h(
+                "button",
+                {
+                  className: "stk-caret" + (menuKind === "scenes" ? " stk-caret-on" : ""),
+                  title: "Sort and filters",
+                  "aria-label": "Sort and filters",
+                  onClick: () => setMenuKind(menuKind === "scenes" ? null : "scenes"),
+                },
+                h(Icon, { name: "chevronDown", size: 14 })
+              ),
 
             menuKind === "scenes" &&
               categoryPopover({
@@ -12716,17 +15635,28 @@ void main() {
               "button",
               {
                 className: tab === "images" ? "stk-active" : "",
-                title: "Images — click for sort",
+                title: "Images",
                 style: prefs && prefs.performerImages === false ? { display: "none" } : null,
                 onClick: () => {
                   setTab("images");
                   setMedia("images");
-                  if (wideScreen()) setMenuKind(menuKind === "images" ? null : "images");
                 },
               },
               h(Icon, { name: "image", size: 21 }),
               h("span", { className: "stk-tab-label" }, "Images")
             ),
+            tab === "images" &&
+              !(prefs && prefs.performerImages === false) &&
+              h(
+                "button",
+                {
+                  className: "stk-caret" + (menuKind === "images" ? " stk-caret-on" : ""),
+                  title: "Sort and filters",
+                  "aria-label": "Sort and filters",
+                  onClick: () => setMenuKind(menuKind === "images" ? null : "images"),
+                },
+                h(Icon, { name: "chevronDown", size: 14 })
+              ),
 
             menuKind === "images" &&
               categoryPopover({
@@ -12789,19 +15719,6 @@ void main() {
                 onClick: () => setPageSearch(true),
               },
               h(Icon, { name: "search", size: 18 })
-            ),
-            h(
-              "button",
-              {
-                type: "button",
-                className: "stk-tabtool" + (menuKind ? " stk-tabtool-on" : ""),
-                title: "Sort",
-                "aria-label": "Sort",
-                "aria-haspopup": "menu",
-                "aria-expanded": menuKind ? "true" : "false",
-                onClick: () => setMenuKind(menuKind ? null : tab === "images" ? "images" : "scenes"),
-              },
-              h(Icon, { name: "sliders", size: 18 })
             ),
             h(
               "button",
@@ -12907,6 +15824,11 @@ void main() {
               ? scenes.filter((scene) => (prettyPath(((scene.files && scene.files[0]) || {}).path) || "(root)") === folderPick)
               : scenes
             ).filter(matchesMediaQuery);
+            /* no client re-sort: Stash's `filesize` order is correct, it just
+               totals EVERY file of a scene. A scene holding two 548 MB copies is
+               1.1 GB of disk and sorts above a single 1.07 GB file, which reads as
+               out of order when the card only shows one copy's size. The pills use
+               the same total now (see sceneBytes), so the list looks sorted again. */
             if (view === "card") {
               /* card view: one SceneCard per clip, as many across as the window
                  fits. The performer variant drops the username row. */
@@ -12928,6 +15850,7 @@ void main() {
                       setSel(pairIndex);
                       openScene(row);
                     },
+                    onMore: (row) => setSceneAction(row),
                   })
                 )
               );
@@ -12935,25 +15858,27 @@ void main() {
             const tiles = list.map((scene, tileIndex) => {
               return h(
                 "button",
-                {
-                  key: scene.id,
-                  className:
-                    "stk-tile" +
-                    (sel === tileIndex ? " stk-sel" : ""),
-                  "data-scene": scene.id,
-                  "data-idx": tileIndex,
-                  onClick: () => {
+                Object.assign(
+                  {
+                    key: scene.id,
+                    className: "stk-tile" + (sel === tileIndex ? " stk-sel" : ""),
+                    "data-scene": scene.id,
+                    "data-idx": tileIndex,
+                  },
+                  /* a hold opens this clip's options instead of playing it */
+                  sceneTileProps(scene, () => {
                     setSel(tileIndex);
                     openScene(scene);
-                  },
-                  onMouseEnter: hoverOn
-                    ? () => {
-                        if (window.innerWidth >= 900) setHoverScene(scene.id);
-                      }
-                    : undefined,
-                  onMouseLeave: hoverOn ? () => setHoverScene((cur) => (cur === scene.id ? null : cur)) : undefined,
-                },
+                  }),
+                  hoverOn && {
+                    onMouseEnter: () => {
+                      if (window.innerWidth >= 900) setHoverScene(scene.id);
+                    },
+                    onMouseLeave: () => setHoverScene((cur) => (cur === scene.id ? null : cur)),
+                  }
+                ),
                 h("div", { className: "stk-tile-photo" }, h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) })),
+                tileFlags(scene),
                 hoverOn &&
                   hoverScene === scene.id &&
                   h(HoverPreview, {
@@ -12962,7 +15887,17 @@ void main() {
                        and the signature 404s behind the LAN proxy */
                     src: rel(scene.paths && scene.paths.stream).split("?")[0],
                   }),
-                h("span", { className: "stk-tile-dur" }, fmtTime((scene.files && scene.files[0] && scene.files[0].duration) || 0)),
+                /* grid tiles carry the same pair as the gallery cards: runtime, then
+                   size. One wrapper so the two pills sit side by side in the corner
+                   instead of stacking on each other. */
+                h(
+                  "span",
+                  { className: "stk-tile-marks" },
+                  h("span", { className: "stk-tile-dur" }, fmtTime((scene.files && scene.files[0] && scene.files[0].duration) || 0)),
+                  sceneBytes(scene)
+                    ? h("span", { className: "stk-tile-dur" }, fmtSizeShort(sceneBytes(scene)))
+                    : null
+                ),
                 scene.rating100 >= 60 && h("span", { className: "stk-tile-heart" }, h(Icon, { name: "heart", size: 12, filled: true }))
               );
             });
@@ -13029,7 +15964,37 @@ void main() {
           {
             /* this sheet has never had a close glyph: the report ends in its own
                Close button, and the backdrop dismisses it */
-            head: h("h4", null, "Duplicates"),
+            head: h(
+              React.Fragment,
+              null,
+              h("h4", null, "Duplicates"),
+              /* the app's own list is exact (same bytes, same dimensions). For the
+                 rest — near-duplicates across paths — run the plugin that already
+                 does this job on the whole library; it tags, it does not delete. */
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "stk-dupe-run",
+                  disabled: Boolean(dupeRun && dupeRun.busy),
+                  onClick: async () => {
+                    setDupeRun && setDupeRun({ busy: true, note: "asking DupFileManager…" });
+                    try {
+                      await gql(
+                        `mutation StashTokDupFileManager { runPluginTask(plugin_id: "DupFileManager", task_name: "Tag Duplicates") }`,
+                        {}
+                      );
+                      setDupeRun && setDupeRun({ busy: false, note: "DupFileManager is running — it tags matches with DuplicateMarkForDeletion." });
+                    } catch (err) {
+                      setDupeRun && setDupeRun({ busy: false, note: "DupFileManager refused: " + String(err.message || err) });
+                    }
+                  },
+                },
+                h(Icon, { name: "dupe", size: 14 }),
+                dupeRun && dupeRun.busy ? " Running…" : " Tag duplicates with DupFileManager"
+              ),
+              dupeRun && dupeRun.note ? h("p", { className: "stk-pmenu-note" }, dupeRun.note) : null
+            ),
             className: "stk-dupe-sheet",
             onClose: () => setDupes(null),
           },
@@ -13037,7 +16002,8 @@ void main() {
               "p",
               { className: "stk-dupe-note" },
               dupes.busy
-                ? "Scanning… " + dupes.scanned + (dupes.total ? " of " + dupes.total : "") + " images"
+                ? "Scanning… " + dupes.scanned + " files" +
+                  (dupes.images ? " (" + dupes.images + " images, " + dupes.scenes + " scenes)" : "")
                 : dupes.error
                 ? dupes.error
                 : dupes.groups.length
@@ -13046,8 +16012,9 @@ void main() {
                   (dupes.groups.length === 1 ? "" : "s") +
                   " across " +
                   dupes.scanned +
-                  " images · exact copies only (size + dimensions)"
-                : "No exact duplicates in " + dupes.scanned + " images"
+                  " files · exact copies only (size + dimensions)"
+                : "No exact duplicates in " + dupes.scanned + " files (" +
+                  dupes.images + " images, " + dupes.scenes + " scenes)"
             ),
             dupes.groups.map((group, groupIndex) => {
               const file = (group[0].files && group[0].files[0]) || {};
@@ -13080,6 +16047,37 @@ void main() {
             }),
             h("button", { type: "button", className: "stk-xbtn", style: { marginTop: 12 }, onClick: () => setDupes(null) }, "Close")
         ),
+
+      promote &&
+        h(FolderPromoteSheet, {
+          kind: promote.kind,
+          folder: String(folder || ""),
+          ids: visibleScenes().map((row) => String(row.id)),
+          onClose: () => setPromote(null),
+          onDone: (row) => {
+            setPromote(null);
+            /* land on what was just made: this page cannot draw a performer
+               record, and a count in a menu nobody reopens is not a result */
+            goTo("performers/" + encodeURIComponent(row.name));
+          },
+        }),
+
+      sceneAction &&
+        h(SceneActions, {
+          scene: sceneAction,
+          flagTag: (prefs && prefs.flagTag) || FLAG_TAG_FALLBACK,
+          onClose: () => setSceneAction(null),
+          /* the sheet writes one tag at a time: mirror it into the grid so the
+             tile's FLAG/DUP pill and its heart appear without a refetch */
+          onChanged: (id, change) => {
+            setScenes((cur) =>
+              cur.map((row) => (String(row.id) === String(id) ? Object.assign({}, row, change) : row))
+            );
+            setSceneAction((cur) =>
+              cur && String(cur.id) === String(id) ? Object.assign({}, cur, change) : cur
+            );
+          },
+        }),
 
       attrOpen && attrSheet(),
 
@@ -13137,11 +16135,89 @@ void main() {
      A centred dialog, not a bottom sheet: the grid of faces is the content and
      a phone-height drawer clipped it. Tiles select; nothing is written until
      "Use this photo". */
+  /* The portrait, big. A profile picture is changed from here and nowhere else,
+     so the picture itself is the door: tap a face, see it at full size, then
+     choose a new one or walk into the performer's page. */
+  function PerformerPhotoSheet({ performer, onClose, onOpenPage, onPicked }) {
+    const [picking, setPicking] = useState(false);
+    const [shown, setShown] = useState(performer);
+    useEffect(() => {
+      setShown(performer);
+    }, [performer && performer.id]);
+    if (picking) {
+      return h(PerformerPhotoPicker, {
+        performer: shown,
+        onClose: () => setPicking(false),
+        onPicked: (id, path) => {
+          /* a picture that has been chosen ends the flow: the picker and this
+             sheet both get out of the way, and the page behind repaints. */
+          if (onPicked) onPicked(id, path);
+          onClose();
+        },
+      });
+    }
+    const hasImage = hasRealPhoto(shown);
+    return h(
+      Portal,
+      null,
+      h("div", { className: "stk-photo-backdrop", onClick: onClose }),
+      h(
+        "div",
+        { className: "stk-portrait-modal", role: "dialog", "aria-modal": "true" },
+        h(
+          "button",
+          { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+          h(Icon, { name: "x", size: 18 })
+        ),
+        h(
+          "div",
+          { className: "stk-portrait-frame" },
+          hasImage
+            ? h("img", { src: rel(shown.image_path), alt: "" })
+            : h(
+                "div",
+                { className: "stk-portrait-empty" },
+                h("span", { className: "stk-portrait-initials" }, initials(shown.name))
+              )
+        ),
+        h("div", { className: "stk-portrait-name" }, shown.name || ""),
+        h(
+          "div",
+          { className: "stk-portrait-buttons" },
+          h(
+            "button",
+            { className: "stk-btn stk-btn-go", type: "button", onClick: () => setPicking(true) },
+            hasImage ? "Change profile photo" : "Add profile photo"
+          ),
+          onOpenPage
+            ? h(
+                "button",
+                {
+                  className: "stk-btn",
+                  type: "button",
+                  onClick: () => {
+                    onClose();
+                    onOpenPage(shown);
+                  },
+                },
+                "Open page"
+              )
+            : null
+        )
+      )
+    );
+  }
+
   function PerformerPhotoPicker({ performer, onClose, onPicked }) {
     const [shots, setShots] = useState(null);
     const [picked, setPicked] = useState(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
+    /* the picker is a sheet now: drag it down to throw it away, or tap the
+       scrim. Same primitive as every other overlay, so the feel cannot drift. */
+    const panel = useRef(null);
+    const scrim = useRef(null);
+    const drag = useSheetDrag({ panelRef: panel, scrimRef: scrim, onClose });
     useEffect(() => {
       let alive = true;
       Promise.all([
@@ -13220,14 +16296,22 @@ void main() {
     return h(
       Portal,
       null,
-      h("div", { className: "stk-photo-backdrop", onClick: onClose }),
+      h("div", { className: "stk-photo-backdrop", ref: scrim, onClick: drag.dismiss }),
       h(
         "div",
-        { className: "stk-photo-modal", role: "dialog", "aria-modal": "true", onClick: (event) => event.stopPropagation() },
+        {
+          className: "stk-photo-modal",
+          ref: panel,
+          role: "dialog",
+          "aria-modal": "true",
+          onPointerDown: drag.down,
+          onClick: (event) => event.stopPropagation(),
+        },
+        h("div", { className: "stk-grab", "aria-hidden": "true" }),
         h("h1", { className: "stk-sheet-title" }, "Photo for " + performer.name),
         h(
           "button",
-          { className: "stk-sheet-close", type: "button", onClick: onClose, "aria-label": "Close" },
+          { className: "stk-sheet-close", type: "button", onClick: drag.dismiss, "aria-label": "Close" },
           h(Icon, { name: "x", size: 18 })
         ),
         error && h("p", { className: "stk-sub stk-err" }, error),
@@ -13318,7 +16402,7 @@ void main() {
           if (onPick) onPick(item);
           else setSelected(item);
         },
-        onFixImage: setPhotoFor,
+        onPhoto: setPhotoFor,
       });
     }
     /* 200 cards at once stalls a big desktop viewport: render a slice, grow on scroll */
@@ -13550,9 +16634,14 @@ void main() {
       "div",
       { className: "stk-page", onContextMenu: (event) => event.preventDefault() },
       photoFor &&
-        h(PerformerPhotoPicker, {
+        h(PerformerPhotoSheet, {
           performer: photoFor,
           onClose: () => setPhotoFor(null),
+          onOpenPage: (item) => {
+            if (query) rememberSearch(item.name);
+            if (onPick) onPick(item);
+            else setSelected(item);
+          },
           onPicked: (id, path) => setPhotoPatches((prev) => Object.assign({}, prev, { [id]: path })),
         }),
       h("div", { className: "stk-page-head" },
@@ -13687,16 +16776,16 @@ void main() {
         h(
           React.Fragment,
           null,
-          h(DashRow, { title: "Scenes - Last played" },
+          h(DashRow, { title: "Scenes - Last played", onOpen: () => goTo("shelf/scenes-played") },
             ((dash.scenesPlayed || {}).scenes || []).map((scene) =>
               h(SceneCard, { key: "p" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
-          h(DashRow, { title: "Scenes - Recently added" },
+          h(DashRow, { title: "Scenes - Recently added", onOpen: () => goTo("shelf/scenes-new") },
             ((dash.scenesNew || {}).scenes || []).map((scene) =>
               h(SceneCard, { key: "n" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
-          h(DashRow, { title: "Scenes - Most viewed" },
+          h(DashRow, { title: "Scenes - Most viewed", onOpen: () => goTo("shelf/scenes-viewed") },
             ((dash.scenesViewed || {}).scenes || []).map((scene) =>
               h(SceneCard, { key: "v" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
-          h(DashRow, { title: "Scenes - Random" },
+          h(DashRow, { title: "Scenes - Random", onOpen: () => goTo("shelf/scenes-random") },
             ((dash.scenesRandom || {}).scenes || []).map((scene) =>
               h(SceneCard, { key: "r" + scene.id, scene, compact: true, onOpen: (item) => goTo("scene/" + item.id) }))),
           h(DashRow, { title: "Performers - New" },
@@ -13705,10 +16794,10 @@ void main() {
             ((dash.performersTop || {}).performers || []).map((performer) => personCard(performer, "pt" + performer.id))),
           h(DashRow, { title: "Performers - Rating" },
             ((dash.performersRated || {}).performers || []).map((performer) => personCard(performer, "pr" + performer.id))),
-          h(DashRow, { title: "Galleries - New" },
+          h(DashRow, { title: "Galleries - New", onOpen: () => goTo("shelf/galleries-new") },
             ((dash.galleriesNew || {}).galleries || []).map((gallery) =>
               h(GalleryCard, { key: "gn" + gallery.id, gallery, onOpen: (item) => window.open(rel("/gallery/" + item.id), "_blank") }))),
-          h(DashRow, { title: "Galleries - Updated" },
+          h(DashRow, { title: "Galleries - Updated", onOpen: () => goTo("shelf/galleries-updated") },
             ((dash.galleriesUpdated || {}).galleries || []).map((gallery) =>
               h(GalleryCard, { key: "gu" + gallery.id, gallery, onOpen: (item) => window.open(rel("/gallery/" + item.id), "_blank") })))
         ),
@@ -13790,6 +16879,41 @@ void main() {
 
   /* ---- folders: libraries first, then a real tree ------------------- */
 
+  /* Which entity a folder stands for. A library is rarely one shape all the
+     way down: /Onlyfans is a creator dump while /SiteRip is a shelf of sites.
+     The map is per path — the nearest entry above a folder wins — and anything
+     unmentioned falls back to the global setting. */
+  const FOLDER_MODE_KEY = "stashTok.folderModes.v1";
+
+  function loadFolderModes() {
+    try {
+      const raw = JSON.parse(window.localStorage.getItem(FOLDER_MODE_KEY) || "{}");
+      return raw && typeof raw === "object" ? raw : {};
+    } catch (err) {
+      return {};
+    }
+  }
+
+  function saveFolderModes(map) {
+    try {
+      window.localStorage.setItem(FOLDER_MODE_KEY, JSON.stringify(map || {}));
+    } catch (err) {
+      /* private mode: the choice simply does not persist */
+    }
+  }
+
+  /** the mode for a path: nearest configured ancestor, else the global one */
+  function folderModeAt(prefs, path) {
+    const map = (prefs && prefs.folderModes) || {};
+    let at = String(path || "").replace(/\/+$/, "");
+    while (at) {
+      if (map[at]) return map[at];
+      const cut = at.lastIndexOf("/");
+      at = cut > 0 ? at.slice(0, cut) : "";
+    }
+    return (prefs && prefs.folderEntity) || "performer";
+  }
+
   let FOLDER_TREE = null;
 
   function loadFolderTree() {
@@ -13858,12 +16982,21 @@ void main() {
     })();
   }
 
-  function FoldersPage({ onPick, onBack }) {
+  function FoldersPage({ onPick, onBack, layout = {}, onSetMode = () => {} }) {
     const [tree, setTree] = useState(null);
     const [path, setPath] = useState("");
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState("date");
     const [desc, setDesc] = useState(true);
+    /* "recent" has to mean "a clip landed under here", not "this directory's own
+       mtime": adding a file changes the mtime of .../videos, never of the folder
+       above it, so the tree looked frozen right after a scan. Filled from the
+       newest scenes' paths, one query, rolled up onto every ancestor. */
+    const [recent, setRecent] = useState({});
+    const [attrOpen, setAttrOpen] = useState(false);
+    const [attrAll, setAttrAll] = useState(false);
+    const [attrBusy, setAttrBusy] = useState(false);
+    const [attrMsg, setAttrMsg] = useState("");
 
     useEffect(() => {
       let alive = true;
@@ -13885,11 +17018,94 @@ void main() {
       setQuery("");
     }, [path]);
 
+    /* one query for the newest additions, then every path segment above each
+       one inherits the timestamp: the ancestor folders get a truthful "recent" */
+    useEffect(() => {
+      let alive = true;
+      gql(
+        `query StashTokRecentAdds {
+          findScenes(filter: { per_page: 1500, sort: "created_at", direction: DESC }) {
+            scenes { created_at files { path } }
+          }
+        }`
+      )
+        .then((data) => {
+          if (!alive) return;
+          const map = {};
+          ((data.findScenes && data.findScenes.scenes) || []).forEach((scene) => {
+            const file = ((scene.files || [])[0] || {}).path || "";
+            const at = Date.parse(scene.created_at) || 0;
+            if (!file || !at) return;
+            let cut = file.lastIndexOf("/");
+            while (cut > 0) {
+              const dir = file.slice(0, cut);
+              if (!map[dir] || map[dir] < at) map[dir] = at;
+              cut = dir.lastIndexOf("/");
+            }
+          });
+          setRecent(map);
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }, [tree]);
+
+    /* start the attribution as a Stash job: it keeps running with the tab shut */
+    async function startAttr() {
+      setAttrBusy(true);
+      try {
+        const data = await gql(
+          `mutation StashTokRunTask($p: ID!, $t: String!, $a: Map, $d: String) {
+            runPluginTask(plugin_id: $p, task_name: $t, args_map: $a, description: $d)
+          }`,
+          {
+            p: "stashtok",
+            t: "FolderPerformers",
+            a: {
+              task: "folders",
+              root: path,
+              mode: attrAll ? "add" : "fill",
+              entity: mode,
+              /* wrappers (a season, a VIDEO_TS) name nothing themselves */
+              containers: JSON.stringify(
+                Object.keys((layout && layout.folderModes) || {}).filter((key) => layout.folderModes[key] === "container")
+              ),
+              chunk: "100",
+            },
+            d: "StashTok: performers from " + (title || path),
+          }
+        );
+        setAttrOpen(false);
+        setAttrMsg("Started (job " + ((data && data.runPluginTask) || "?") + ") — progress under Ops.");
+      } catch (err) {
+        setAttrMsg("Could not start: " + ((err && err.message) || err));
+      }
+      setAttrBusy(false);
+    }
+
     const nodes = tree ? tree.nodes : {};
     const libraries = tree ? tree.libraries : [];
     const atRoot = !path;
     const kids = path && nodes[path] ? nodes[path].children : [];
     const term = query.trim().toLowerCase();
+
+    /* what the folder being looked at stands for, not the library as a whole */
+    const mode = folderModeAt(layout, path);
+    const entityNoun = mode === "studio" ? "studios" : mode === "movie" ? "movies" : mode === "studio-performer" ? "studios + performers" : "performers";
+    const entityOne = mode === "studio" ? "a studio" : mode === "movie" ? "a movie" : mode === "studio-performer" ? "a studio, and the folder below it a performer" : "a performer";
+    /* the choice is saved on the server, so every device reads the same map */
+    const setMode = (next) => {
+      const map = Object.assign({}, (layout && layout.folderModes) || {});
+      if (next === "container") {
+        map[path] = "container";
+      } else if (next) {
+        map[path] = next;
+      } else {
+        delete map[path];
+      }
+      onSetMode({ folderModes: map });
+    };
 
     const trail = [];
     if (path) {
@@ -13923,6 +17139,11 @@ void main() {
       });
     }
 
+    /* the folder's own mtime only moves when a file is added at that exact
+       level; a clip dropped into .../videos leaves it untouched. So "recent" is
+       the max of the folder's date and the newest scene rolled up from below. */
+    const recencyOf = (node) => Math.max(node.time || 0, recent[node.path] || 0);
+
     rows = rows
       .map((folderPath) => nodes[folderPath] || { path: folderPath, name: folderPath.slice(folderPath.lastIndexOf("/") + 1), time: 0, weight: 0, children: [] })
       .filter((node) => !junk(node.name))
@@ -13932,11 +17153,11 @@ void main() {
         if (sort === "name") order = a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
         else if (sort === "size") order = (a.weight || 0) - (b.weight || 0);
         else if (sort === "type") order = (a.children.length ? 0 : 1) - (b.children.length ? 0 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base", numeric: true });
-        else order = (a.time || 0) - (b.time || 0);
+        else order = recencyOf(a) - recencyOf(b);
         return desc ? -order : order;
       });
 
-    const SORTS = [["name", "Name"], ["date", "Date"], ["size", "Size"], ["type", "Type"]];
+    const SORTS = [["name", "Name"], ["date", "Recent"], ["size", "Size"], ["type", "Type"]];
 
     const title = atRoot ? "Library" : nodes[path] ? nodes[path].name : "Folders";
 
@@ -13954,8 +17175,21 @@ void main() {
 
     function open(folderPath) {
       const node = nodes[folderPath];
-      if (node && node.children.length) setPath(folderPath);
-      else onPick({ name: node ? node.name : folderPath, folder: folderPath });
+      /* a shelf (a folder someone explicitly marked as site-rip/DVD) is a
+         level, not a destination: tapping it lists the folders inside, and the
+         children — which inherit the mode — are what open as a page. Every
+         other folder opens its own page, the way a performer does. */
+      const explicit = !!((layout && layout.folderModes) || {})[folderPath];
+      const here = folderModeAt(layout, folderPath);
+      if (explicit && (here === "movie" || here === "studio" || here === "studio-performer")) {
+        setPath(folderPath);
+        return;
+      }
+      onPick({ name: node ? node.name : folderPath, folder: folderPath, entity: here });
+    }
+
+    function drill(folderPath) {
+      setPath(folderPath);
     }
 
     return h(
@@ -14011,11 +17245,59 @@ void main() {
             null,
             path &&
               h(
-                "button",
-                { className: "stk-fb-open", onClick: () => onPick({ name: title, folder: path }) },
-                h(Icon, { name: "video", size: 15 }),
-                "Play clips in this folder"
+                "div",
+                { className: "stk-fb-modes" },
+                h("span", { className: "stk-fb-mode-label" }, "This folder holds"),
+                h(
+                  "button",
+                  { className: "stk-fb-mode" + (mode === "performer" ? " stk-on" : ""), onClick: () => setMode("performer") },
+                  "Performers"
+                ),
+                h(
+                  "button",
+                  { className: "stk-fb-mode" + (mode === "studio" ? " stk-on" : ""), onClick: () => setMode("studio") },
+                  "Site rips (studios)"
+                ),
+                h(
+                  "button",
+                  { className: "stk-fb-mode" + (mode === "studio-performer" ? " stk-on" : ""), onClick: () => setMode("studio-performer") },
+                  "Studio, then performer"
+                ),
+                h(
+                  "button",
+                  { className: "stk-fb-mode" + (mode === "movie" ? " stk-on" : ""), onClick: () => setMode("movie") },
+                  "Movies (DVD)"
+                ),
+                h(
+                  "button",
+                  { className: "stk-fb-mode" + (mode === "container" ? " stk-on" : ""), onClick: () => setMode("container") },
+                  "Just a folder of folders"
+                )
               ),
+            path &&
+              h(
+                "div",
+                { className: "stk-fb-actions" },
+                h(
+                  "button",
+                  { className: "stk-fb-open", onClick: () => onPick({ name: title, folder: path, entity: mode }) },
+                  h(Icon, { name: "video", size: 15 }),
+                  "Play clips in this folder"
+                ),
+                h(
+                  "button",
+                  {
+                    className: "stk-fb-open",
+                    onClick: () => {
+                      setAttrMsg("");
+                      setAttrOpen(true);
+                    },
+                  },
+                  h(Icon, { name: "user", size: 15 }),
+                  "Attribute " + entityNoun
+                )
+              ),
+            attrMsg && h("p", { className: "stk-sub stk-fb-note" }, attrMsg),
             h(
               "div",
               { className: "stk-fb-list" },
@@ -14023,39 +17305,366 @@ void main() {
                 ? rows.map((node) => {
                     const hasKids = node.children.length > 0;
                     return h(
-                      "button",
+                      "div",
                       {
                         key: node.path,
                         className: "stk-fb-row",
-                        onClick: () => open(node.path),
                       },
                       h(
-                        "svg",
-                        { viewBox: "0 0 24 24", width: 28, height: 28, className: "stk-fb-ico", "aria-hidden": "true" },
-                        h("path", {
-                          d: ICONS.folder,
-                          fill: hasKids ? "#4a9dff" : "#3a7bc4",
-                          stroke: hasKids ? "#7cc0ff" : "#5f9ad4",
-                          strokeWidth: 1,
-                          strokeLinejoin: "round",
-                        })
-                      ),
-                      h(
-                        "span",
-                        { className: "stk-fb-text" },
-                        h("span", { className: "stk-fb-name" }, node.name),
+                        "button",
+                        { className: "stk-fb-hit", onClick: () => open(node.path), title: "Open " + node.name },
+                        h(
+                          "svg",
+                          { viewBox: "0 0 24 24", width: 28, height: 28, className: "stk-fb-ico", "aria-hidden": "true" },
+                          h("path", {
+                            d: ICONS.folder,
+                            fill: hasKids ? "#4a9dff" : "#3a7bc4",
+                            stroke: hasKids ? "#7cc0ff" : "#5f9ad4",
+                            strokeWidth: 1,
+                            strokeLinejoin: "round",
+                          })
+                        ),
                         h(
                           "span",
-                          { className: "stk-fb-sub" },
-                          hasKids ? node.children.length + (node.children.length === 1 ? " folder" : " folders") : "clips"
+                          { className: "stk-fb-text" },
+                          h("span", { className: "stk-fb-name" }, node.name),
+                          h(
+                            "span",
+                            { className: "stk-fb-sub" },
+                            hasKids ? node.children.length + (node.children.length === 1 ? " folder" : " folders") : "clips"
+                          )
                         )
                       ),
-                      h(Icon, { name: "chevron", size: 16, className: "stk-fb-chev" })
+                      hasKids
+                        ? h(
+                            "button",
+                            {
+                              className: "stk-fb-chev-btn",
+                              onClick: () => drill(node.path),
+                              title: "Browse subfolders",
+                              "aria-label": "Browse subfolders of " + node.name,
+                            },
+                            h(Icon, { name: "chevron", size: 16, className: "stk-fb-chev" })
+                          )
+                        : h(Icon, { name: "chevron", size: 16, className: "stk-fb-chev" })
                     );
                   })
                 : h("div", { className: "stk-state" }, "Nothing here.")
             )
           ),
+      attrOpen &&
+        h(
+          Dialog,
+          { title: "Attribute " + entityNoun, onClose: () => setAttrOpen(false) },
+          h(
+            "p",
+            { className: "stk-sub" },
+            "Each folder directly inside " + (title || path) + " names " + entityOne + ". Every scene underneath gets it — created by name if it does not exist yet."
+          ),
+          h(
+            "p",
+            { className: "stk-sub" },
+            "Clips sitting loose at the top of " + (title || path) + " have no folder name to take and are left alone."
+          ),
+          h(
+            "label",
+            { className: "stk-attr-toggle" },
+            h("input", {
+              type: "checkbox",
+              checked: attrAll,
+              onChange: (event) => setAttrAll(event.currentTarget.checked),
+            }),
+            h("span", null, "Also add it to scenes that already have a performer")
+          ),
+          h(
+            "div",
+            { className: "stk-fb-actions", style: { marginTop: "14px" } },
+            h(
+              "button",
+              { className: "stk-fb-open", onClick: startAttr, disabled: attrBusy },
+              h(Icon, { name: "play", size: 15 }),
+              attrBusy ? "Starting…" : "Start"
+            ),
+            h("button", { className: "stk-fb-open", onClick: () => setAttrOpen(false) }, "Cancel")
+          )
+        ),
+    );
+  }
+
+  /* ---- a folder that is a movie ---------------------------------------
+     A DVD shelf is a shelf of titles: /DVDs/<title>/VIDEO_TS/… opens the
+     movie, not a performer and not a site. Stash keeps these as groups; the
+     page reads the group's cover, its tags and its scenes, newest first. */
+  function MovieProfile({ name, folder, onBack, onPlay, prefs }) {
+    const [group, setGroup] = useState(null);
+    const [scenes, setScenes] = useState([]);
+    const [count, setCount] = useState(0);
+    const [sort, setSort] = useState("created_at");
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+      let alive = true;
+      const asked = String(folder || "").replace(/\/+$/, "").split("/").pop() || name;
+      gql(
+        `query StashTokGroupByName($q: String) {
+          findGroups(filter: { q: $q, per_page: 20 }) {
+            groups { id name front_image_path aliases tags { id name } scene_count }
+          }
+        }`,
+        { q: asked }
+      )
+        .then((data) => {
+          if (!alive) return;
+          const key = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+          const rows = (data.findGroups && data.findGroups.groups) || [];
+          const hit = rows.find((row) => [row.name].concat(row.aliases || []).some((one) => key(one) === key(asked)));
+          setGroup(hit || null);
+          if (!hit) setLoading(false);
+        })
+        .catch(() => alive && setLoading(false));
+      return () => {
+        alive = false;
+      };
+    }, [folder, name]);
+
+    useEffect(() => {
+      if (!group) return undefined;
+      let alive = true;
+      setLoading(true);
+      const order =
+        sort === "title" ? 'sort: "title", direction: ASC'
+        : sort === "random" ? 'sort: "random"'
+        : 'sort: "created_at", direction: DESC';
+      gql(
+        `query StashTokGroupScenes($id: ID!) {
+          findScenes(scene_filter: { groups: { value: [$id], modifier: INCLUDES } },
+                     filter: { per_page: 300, ${order} }) {
+            count
+            scenes { id created_at paths { screenshot } files { duration } }
+          }
+        }`,
+        { id: group.id }
+      )
+        .then((data) => {
+          if (!alive) return;
+          setScenes((data.findScenes && data.findScenes.scenes) || []);
+          setCount((data.findScenes && data.findScenes.count) || 0);
+          setLoading(false);
+        })
+        .catch(() => alive && setLoading(false));
+      return () => {
+        alive = false;
+      };
+    }, [group, sort]);
+
+    const cover = rel(group && group.front_image_path);
+    const tags = ((group && group.tags) || []).slice(0, 14);
+    const SORTS = [["created_at", "Date added"], ["title", "A–Z"], ["random", "Random"]];
+
+    return h(
+      "div",
+      { className: "stk-page stk-profile", style: { padding: 0 } },
+      h(
+        "div",
+        { className: "stk-cover", style: cover ? { backgroundImage: `url("${cover}")` } : undefined },
+        h("button", { className: "stk-feed-back stk-back-fixed", onClick: onBack, title: "Back", "aria-label": "Back" }, h(Icon, { name: "back", size: 22 }))
+      ),
+      h(
+        "div",
+        { className: "stk-profile-head" },
+        h(
+          "div",
+          { className: "stk-avatar stk-avatar-text", style: cover ? { backgroundImage: `url("${cover}")` } : undefined },
+          cover ? null : initials(group ? group.name : name)
+        ),
+        h(
+          "div",
+          { style: { flex: "1 1 auto", minWidth: 0 } },
+          h("div", { className: "stk-profile-name" }, (group && group.name) || name),
+          h("div", { className: "stk-account-meta" }, count + (count === 1 ? " clip" : " clips") + " · movie")
+        ),
+        h(
+          "button",
+          { className: "stk-follow", onClick: () => onPlay({ sceneId: null }) },
+          h(Icon, { name: "play", size: 13 }),
+          " Play"
+        )
+      ),
+      tags.length
+        ? h(
+            "div",
+            { className: "stk-fb-actions" },
+            tags.map((tag) => h("span", { key: tag.id, className: "stk-fb-mode" }, tag.name))
+          )
+        : null,
+      h(
+        "div",
+        { className: "stk-fb-actions" },
+        SORTS.map(([value, label]) =>
+          h(
+            "button",
+            { key: value, className: "stk-fb-open" + (value === sort ? " stk-on" : ""), onClick: () => setSort(value) },
+            label
+          )
+        )
+      ),
+      loading
+        ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
+        : h(
+            "div",
+            { className: "stk-grid-3" },
+            scenes.map((scene) =>
+              h(
+                "button",
+                { key: scene.id, className: "stk-tile", onClick: () => onPlay({ sceneId: scene.id, sort }) },
+                h("div", { className: "stk-tile-photo" }, h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) })),
+                h("span", { className: "stk-tile-dur" }, fmtTime((scene.files && scene.files[0] && scene.files[0].duration) || 0))
+              )
+            )
+          ),
+      !loading && !scenes.length &&
+        h("div", { className: "stk-state" }, group ? "No clips filed under this movie yet." : "No movie by that name in Stash.")
+    );
+  }
+
+  /* ---- a folder that is a website -------------------------------------
+     A site-rip shelf is not a shelf of people: /SiteRip/<site>/… opens the
+     studio page instead of a performer page. It reads the studio's own record
+     (portrait, tags) and its scenes, newest first — a rip library is browsed
+     by "what landed last", not by who is in it. */
+  function StudioProfile({ name, folder, onBack, onPlay, prefs }) {
+    const [studio, setStudio] = useState(null);
+    const [scenes, setScenes] = useState([]);
+    const [count, setCount] = useState(0);
+    const [sort, setSort] = useState("created_at");
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+      let alive = true;
+      const asked = String(folder || "").replace(/\/+$/, "").split("/").pop() || name;
+      gql(
+        `query StashTokStudioByName($q: String) {
+          findStudios(filter: { q: $q, per_page: 20 }) {
+            studios { id name image_path aliases tags { id name } }
+          }
+        }`,
+        { q: asked }
+      )
+        .then((data) => {
+          if (!alive) return;
+          const key = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+          const rows = (data.findStudios && data.findStudios.studios) || [];
+          const hit = rows.find((row) => [row.name].concat(row.aliases || []).some((one) => key(one) === key(asked)));
+          setStudio(hit || null);
+          if (!hit) setLoading(false);
+        })
+        .catch(() => alive && setLoading(false));
+      return () => {
+        alive = false;
+      };
+    }, [folder, name]);
+
+    useEffect(() => {
+      if (!studio) return undefined;
+      let alive = true;
+      setLoading(true);
+      const order =
+        sort === "title" ? 'sort: "title", direction: ASC'
+        : sort === "random" ? 'sort: "random"'
+        : 'sort: "created_at", direction: DESC';
+      gql(
+        `query StashTokStudioScenes($id: ID!) {
+          findScenes(scene_filter: { studios: { value: [$id], modifier: INCLUDES } },
+                     filter: { per_page: 300, ${order} }) {
+            count
+            scenes { id created_at paths { screenshot } files { duration } }
+          }
+        }`,
+        { id: studio.id }
+      )
+        .then((data) => {
+          if (!alive) return;
+          setScenes((data.findScenes && data.findScenes.scenes) || []);
+          setCount((data.findScenes && data.findScenes.count) || 0);
+          setLoading(false);
+        })
+        .catch(() => alive && setLoading(false));
+      return () => {
+        alive = false;
+      };
+    }, [studio, sort]);
+
+    const cover = rel(studio && studio.image_path);
+    const tags = ((studio && studio.tags) || []).slice(0, 14);
+    const SORTS = [["created_at", "Date added"], ["title", "A–Z"], ["random", "Random"]];
+
+    return h(
+      "div",
+      { className: "stk-page stk-profile", style: { padding: 0 } },
+      h(
+        "div",
+        { className: "stk-cover", style: cover ? { backgroundImage: `url("${cover}")` } : undefined },
+        h("button", { className: "stk-feed-back stk-back-fixed", onClick: onBack, title: "Back", "aria-label": "Back" }, h(Icon, { name: "back", size: 22 }))
+      ),
+      h(
+        "div",
+        { className: "stk-profile-head" },
+        h(
+          "div",
+          { className: "stk-avatar stk-avatar-text", style: cover ? { backgroundImage: `url("${cover}")` } : undefined },
+          cover ? null : initials(studio ? studio.name : name)
+        ),
+        h(
+          "div",
+          { style: { flex: "1 1 auto", minWidth: 0 } },
+          h("div", { className: "stk-profile-name" }, (studio && studio.name) || name),
+          h("div", { className: "stk-account-meta" }, count + (count === 1 ? " clip" : " clips") + " · website")
+        ),
+        h(
+          "button",
+          { className: "stk-follow", onClick: () => onPlay({ sceneId: null }) },
+          h(Icon, { name: "play", size: 13 }),
+          " Play"
+        )
+      ),
+      tags.length
+        ? h(
+            "div",
+            { className: "stk-fb-actions" },
+            tags.map((tag) => h("span", { key: tag.id, className: "stk-fb-mode" }, tag.name))
+          )
+        : null,
+      h(
+        "div",
+        { className: "stk-fb-actions" },
+        SORTS.map(([value, label]) =>
+          h(
+            "button",
+            {
+              key: value,
+              className: "stk-fb-open" + (value === sort ? " stk-on" : ""),
+              onClick: () => setSort(value),
+            },
+            label
+          )
+        )
+      ),
+      loading
+        ? h("div", { className: "stk-state" }, h("div", { className: "stk-spinner" }))
+        : h(
+            "div",
+            { className: "stk-grid-3" },
+            scenes.map((scene) =>
+              h(
+                "button",
+                { key: scene.id, className: "stk-tile", onClick: () => onPlay({ sceneId: scene.id, sort }) },
+                h("div", { className: "stk-tile-photo" }, h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) })),
+                h("span", { className: "stk-tile-dur" }, fmtTime((scene.files && scene.files[0] && scene.files[0].duration) || 0))
+              )
+            )
+          ),
+      !loading && !scenes.length &&
+        h("div", { className: "stk-state" }, studio ? "No clips filed under this studio yet." : "No studio by that name in Stash.")
     );
   }
 
@@ -14109,7 +17718,7 @@ void main() {
       setResults((current) => Object.assign({}, current, { busy: true }));
       const timer = window.setTimeout(() => {
         gql(
-          `query StashTokSearch($q: String!, $performer: [ID!]) {
+          `query StashTokSearch($q: String!, $performer: ID) {
             findFolders(filter: { q: $q, per_page: 6 }) {
               folders { path }
             }
@@ -14120,13 +17729,13 @@ void main() {
               scene_markers { id title seconds scene { id paths { screenshot } performers { name } } }
             }
             findScenes(
-              scene_filter: { performers: { value: $performer, modifier: INCLUDES } }
+              scene_filter: { performers: { value: [$performer], modifier: INCLUDES } }
               filter: { q: $q, per_page: 12, sort: "date", direction: DESC }
             ) {
               scenes { id title paths { screenshot } files { path duration } performers { name } }
             }
           }`,
-          { q: term, performer: scope && scope.performerId ? [String(scope.performerId)] : null }
+          { q: term, performer: (scope && scope.performerId) || null }
         )
           .then((data) => {
             if (!alive) return;
@@ -14420,6 +18029,12 @@ void main() {
     const [photoAction, setPhotoAction] = useState(null);
     /* the portrait crop step: the actions sheet closes, this opens */
     const [cropPhoto, setCropPhoto] = useState(null);
+    /* the header's options button: this performer's own actions, not the app
+       drawer. The drawer carries the same two, but reaching them meant opening a
+       navigation pane to find one item. */
+    const [pmenu, setPmenu] = useState(false);
+    /* the performer tag sheet, opened from that menu */
+    const [ptags, setPtags] = useState(false);
     async function commitCrop(dataUrl) {
       const pending = cropPhoto;
       setCropPhoto(null);
@@ -15114,6 +18729,224 @@ void main() {
     /* ------------------------------------------------------------------ */
   /* favorites: one row opened as a gallery ("View all")                */
   /* ------------------------------------------------------------------ */
+
+  /* ------------------------------------------------------------------ */
+  /* discover shelves, opened: every clip in the row, not just fourteen  */
+  /* ------------------------------------------------------------------ */
+
+  /* The dashboard rows are a taste. Tapping one opens the whole shelf here --
+     the same square tile grid the performer page's Videos tab uses, with a
+     sort control where that page keeps its, and an endless scroll instead of a
+     hard cap. Galleries ride along: same grid, their cover, Stash's gallery
+     page on tap, since this app has no gallery viewer of its own. */
+  const DISCOVER_SHELVES = [
+    { key: "scenes-played", kind: "scenes", title: "Last played", sort: "last_played_at" },
+    { key: "scenes-new", kind: "scenes", title: "Recently added", sort: "created_at" },
+    { key: "scenes-viewed", kind: "scenes", title: "Most viewed", sort: "play_count" },
+    { key: "scenes-random", kind: "scenes", title: "Random scenes", sort: "random" },
+    { key: "galleries-new", kind: "galleries", title: "New galleries", sort: "created_at" },
+    { key: "galleries-updated", kind: "galleries", title: "Updated galleries", sort: "updated_at" },
+  ];
+
+  const GALLERY_SORT_OPTIONS = [
+    { key: "created_at", label: "Date added" },
+    { key: "updated_at", label: "Updated" },
+    { key: "title", label: "A–Z" },
+    { key: "image_count", label: "Image count" },
+    { key: "random", label: "Random" },
+  ];
+
+  function shelfSortLabel(kind, key) {
+    const list = kind === "galleries" ? GALLERY_SORT_OPTIONS : SCENE_SORT_OPTIONS;
+    const found = list.filter((row) => row.key === key)[0];
+    return found ? found.label : "Sort";
+  }
+
+  function ShelfGallery({ spec, onPlay, onBack }) {
+    const kind = spec.kind;
+    const PER = 60;
+    /* the sort a shelf was left in sticks: coming back from a clip should not
+       drop the list you were reading back to its default order */
+    const pinKey = "stashTok.shelf." + spec.key;
+    const pinned = readPinned(pinKey, "");
+    const pinParts = String(pinned || "").split("|");
+    const [sort, setSort] = useState(pinParts[0] || spec.sort);
+    const [dir, setDir] = useState(pinParts[1] === "ASC" || pinParts[1] === "DESC" ? pinParts[1] : (spec.sort === "title" ? "ASC" : "DESC"));
+    useEffect(() => {
+      writePinned(pinKey, sort + "|" + dir);
+    }, [pinKey, sort, dir]);
+    const [rows, setRows] = useState(null);
+    const [page, setPage] = useState(1);
+    const [total, setTotal] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [done, setDone] = useState(false);
+    const [error, setError] = useState("");
+    const [sortOpen, setSortOpen] = useState(false);
+    const busyRef = useRef(false);
+
+    useEffect(() => {
+      setPage(1);
+      setRows(null);
+      setDone(false);
+    }, [sort, dir]);
+
+    useEffect(() => {
+      let alive = true;
+      busyRef.current = true;
+      setBusy(true);
+      const query =
+        kind === "galleries"
+          ? `query StashTokShelfGalleries($sort: String!, $dir: SortDirectionEnum!, $page: Int!, $per: Int!) {
+              findGalleries(filter: { per_page: $per, page: $page, sort: $sort, direction: $dir }) {
+                count
+                galleries { id title image_count paths { cover } }
+              }
+            }`
+          : `query StashTokShelfScenes($sort: String!, $dir: SortDirectionEnum!, $page: Int!, $per: Int!) {
+              findScenes(filter: { per_page: $per, page: $page, sort: $sort, direction: $dir }) {
+                count
+                scenes { id title paths { screenshot preview } performers { id name } files { duration size } }
+              }
+            }`;
+      gql(query, { sort, dir, page, per: PER })
+        .then((data) => {
+          if (!alive) return;
+          const box = kind === "galleries" ? data.findGalleries : data.findScenes;
+          const found = (box && (kind === "galleries" ? box.galleries : box.scenes)) || [];
+          setTotal(box && typeof box.count === "number" ? box.count : null);
+          setRows((prev) => (page === 1 ? found : (prev || []).concat(found)));
+          setDone(found.length < PER);
+          setBusy(false);
+          busyRef.current = false;
+        })
+        .catch((err) => {
+          if (!alive) return;
+          setError(String((err && err.message) || err));
+          setRows((prev) => prev || []);
+          setDone(true);
+          setBusy(false);
+          busyRef.current = false;
+        });
+      return () => {
+        alive = false;
+      };
+    }, [kind, sort, dir, page]);
+
+    const list = rows || [];
+    const options = kind === "galleries" ? GALLERY_SORT_OPTIONS : SCENE_SORT_OPTIONS;
+
+    const playFrom = (scene) => {
+      if (!onPlay || !scene) return;
+      onPlay(scene, {
+        ids: list.map((row) => String(row.id)),
+        sort,
+        direction: dir,
+        name: spec.title,
+      });
+    };
+
+    const onScroll = (event) => {
+      const node = event.currentTarget;
+      if (done || busyRef.current) return;
+      if (node.scrollHeight - node.scrollTop - node.clientHeight < 900) setPage((n) => n + 1);
+    };
+
+    return h(
+      "div",
+      { className: "stk-page stk-shelf", onScroll },
+      h(
+        "div",
+        { className: "stk-page-head" },
+        h("button", { className: "stk-page-back", title: "Back", onClick: onBack }, h(Icon, { name: "back", size: 19 })),
+        h("span", { className: "stk-page-title" }, spec.title),
+        total != null ? h("span", { className: "stk-shelf-count" }, fmtCount(total)) : null,
+        /* the sort control, far right, the same corner the performer page puts
+           its own in */
+        h(
+          "button",
+          {
+            type: "button",
+            className: "stk-sort-btn" + (sortOpen ? " stk-on" : ""),
+            onClick: () => setSortOpen((v) => !v),
+            title: "Sort",
+            "aria-haspopup": "menu",
+          },
+          h("span", null, shelfSortLabel(kind, sort)),
+          h(Icon, { name: "sort", size: 15 })
+        )
+      ),
+      sortOpen &&
+        h(
+          "div",
+          { className: "stk-sort-menu" },
+          h(
+            "button",
+            {
+              type: "button",
+              className: "stk-sort-on stk-sort-flip",
+              onClick: () => {
+                setDir((cur) => (cur === "DESC" ? "ASC" : "DESC"));
+                setSortOpen(false);
+              },
+            },
+            h(Icon, { name: "chevron", size: 14 }),
+            dir === "DESC" ? "Newest / largest first" : "Oldest / smallest first"
+          ),
+          options.map((row) =>
+            h(
+              "button",
+              {
+                key: row.key,
+                type: "button",
+                className: row.key === sort ? "stk-sort-on" : "",
+                onClick: () => {
+                  setSort(row.key);
+                  setSortOpen(false);
+                },
+              },
+              row.label
+            )
+          )
+        ),
+      !rows
+        ? h(
+            "div",
+            { className: "stk-grid-3" },
+            [0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => h("div", { key: "g" + n, className: "stk-fav-ghost" }))
+          )
+        : list.length === 0
+        ? h("p", { className: "stk-sub" }, error || "Nothing here yet.")
+        : h(
+            "div",
+            { className: "stk-grid-3" },
+            kind === "galleries"
+              ? list.map((gallery) =>
+                  h(
+                    "button",
+                    {
+                      key: "g" + gallery.id,
+                      className: "stk-tile",
+                      onClick: () => window.open(rel("/gallery/" + gallery.id), "_blank"),
+                    },
+                    h("div", { className: "stk-tile-photo" }, h(Thumb, { src: rel(gallery.paths && gallery.paths.cover) })),
+                    h("span", { className: "stk-fav-dur" }, fmtCount(gallery.image_count) + " img")
+                  )
+                )
+              : list.map((scene) =>
+                  h(
+                    "button",
+                    { key: "g" + scene.id, className: "stk-tile", onClick: () => playFrom(scene) },
+                    h("div", { className: "stk-tile-photo" }, h(Thumb, { src: rel(scene.paths && scene.paths.screenshot) })),
+                    h("span", { className: "stk-fav-dur" }, fmtTime((scene.files && scene.files[0] && scene.files[0].duration) || 0)),
+                    performerName(scene) ? h("span", { className: "stk-fav-user" }, performerName(scene)) : null
+                  )
+                )
+          ),
+      busy && rows
+        ? h("div", { className: "stk-shelf-more" }, h("div", { className: "stk-spinner" }))
+        : null
+    );
+  }
 
   /* "View all" used to drop straight into the feed, which hid the rest of the
      row behind a swipe. It is a gallery now: the row's whole list as a grid and
@@ -16470,7 +20303,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         `mutation StashTokReverseSync($p: ID!, $t: String!, $a: Map, $d: String) {
           runPluginTask(plugin_id: $p, task_name: $t, args_map: $a, description: $d)
         }`,
-        { p: "stashTok", t: "TagSync", a: args, d: "StashTok undo: " + row.label }
+        { p: "stashtok", t: "TagSync", a: args, d: "StashTok undo: " + row.label }
       )
         .then(() => {
           try {
@@ -16992,7 +20825,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
   const SETTINGS_GROUPS = [
     { id: "Preferences", rank: 1, rows: ["feeds", "performer", "genders", "exclude", "customize", "blur", "lock"] },
     { id: "Activity", rank: 2, rows: ["history"] },
-    { id: "App Settings", rank: 2, rows: ["server", "appearance", "navigation", "operations", "about"] },
+    { id: "App Settings", rank: 2, rows: ["server", "library", "appearance", "navigation", "operations", "about"] },
   ];
 
   /* titles double as the shell's page header, so keep them here */
@@ -17033,6 +20866,42 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     { value: "favorites", label: "Favorites" },
     { value: "filter", label: "Filter" },
   ];
+
+  /* How the folders on disk are named. This is the one thing about a library
+     that cannot be guessed from the files themselves: /Onlyfans/<creator> and
+     /SiteRip/<studio>/<series> look identical until someone says which part is
+     the name. Everything that reads a name out of a path asks this setting. */
+  const FOLDER_ENTITY_OPTIONS = [
+    { value: "performer", label: "Performer" },
+    { value: "studio", label: "Studio" },
+    { value: "studio-performer", label: "Studio, then performer" },
+    { value: "movie", label: "Movie" },
+  ];
+  /* what a single library can be, in the Settings → Library list: the four
+     naming modes, then the two answers only a whole library can give. */
+  const LIBRARY_MODE_OPTIONS = [
+    /* "studio" is Stash's word for it; a site rip is a website, and that is the
+       word a person uses when they point at their own folders */
+    { value: "performer", label: "Performer — root/<performer>" },
+    { value: "studio", label: "Website — root/<site>" },
+    { value: "studio-performer", label: "Website, then performer" },
+    { value: "movie", label: "Movie — one folder per title" },
+    { value: "container", label: "Wrapper — names nothing (a season, VIDEO_TS)" },
+    { value: "", label: "No override — use the default" },
+  ];
+  const folderModeLabel = (mode) => {
+    if (!mode) return "";
+    return labelOf(LIBRARY_MODE_OPTIONS, mode, mode);
+  };
+  const folderEntityLabel = (prefs) =>
+    labelOf(FOLDER_ENTITY_OPTIONS, (prefs && prefs.folderEntity) || "performer", "Performer");
+  const folderEntityExample = (prefs) => {
+    const mode = (prefs && prefs.folderEntity) || "performer";
+    if (mode === "studio") return "Library/<studio>/… → studio";
+    if (mode === "studio-performer") return "Library/<studio>/<performer>/… → both";
+    if (mode === "movie") return "Library/<movie>/… → movie (a DVD rip is a folder per title)";
+    return "Library/<performer>/… → performer";
+  };
   const PERF_SORTS = [
     { value: "name", direction: "ASC", label: "Alphabetical" },
     { value: "updated_at", direction: "DESC", label: "Recently updated" },
@@ -17577,7 +21446,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     onDeleteFeed = () => {}, onDraftFeed = () => {}, onBack = () => {},
     feedDraft = null, section = "", onSection = () => {},
     pin, onSetPin = () => {}, onClearPin = () => {}, sfw, onToggleSfw = () => {},
-    prefs = {}, setPref = () => {}, onSetCustomize = () => {}, onOpenHistory, onOpenOps = () => {}, onRunSetup = () => {}, opsBadge = false }) {
+    prefs = {}, setPref = () => {}, onSetCustomize = () => {}, onSetLayout = () => {}, onOpenHistory, onOpenOps = () => {}, onRunSetup = () => {}, opsBadge = false }) {
     /* the one settings block stored on the server: mirrored here so a tap shows
        immediately, and re-synced whenever the config comes back */
     const [customDraft, setCustomDraft] = useState(() => (cfg && cfg.customize) || {});
@@ -17590,6 +21459,29 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     const [confirmOff, setConfirmOff] = useState(false);
     const [picker, setPicker] = useState("");
     const [tagSheet, setTagSheet] = useState("");
+    /* the libraries this server actually has, straight from Stash's own config:
+       the whole point of the Library section is that a naming rule belongs to a
+       library, not to the app. null = still asking. */
+    const [libs, setLibs] = useState(null);
+    const [libPath, setLibPath] = useState("");
+    const [addPath, setAddPath] = useState("");
+    const [addingPath, setAddingPath] = useState(false);
+    useEffect(() => {
+      let alive = true;
+      gql(`query StashTokLibs { configuration { general { stashes { path } } } }`, {})
+        .then((data) => {
+          if (!alive) return;
+          const rows = (((data || {}).configuration || {}).general || {}).stashes || [];
+          setLibs(rows.map((row) => row.path).filter(Boolean));
+        })
+        .catch(() => {
+          /* no Stash reachable: the list is empty and a path can be typed in */
+          if (alive) setLibs([]);
+        });
+      return () => {
+        alive = false;
+      };
+    }, []);
 
     /* Turning the lock off always erases the PIN: there is no way to keep a
        secret the user has just said they no longer want guarded, and a PIN left
@@ -17617,6 +21509,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       appearance: { icon: "image", title: "Appearance" },
       navigation: { icon: "menu", title: "Navigation" },
       server: { icon: "gear", title: "This Server" },
+      library: { icon: "folder", title: "Library Layout" },
       operations: { icon: "ops", title: "Stash Operations" },
       about: { icon: "info", title: "About" },
       history: { icon: "clock", title: "History" },
@@ -18080,6 +21973,96 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         );
       }
 
+      if (section === "library") {
+        const modes = (cfg && cfg.folderModes) || {};
+        const stashPaths = libs || [];
+        /* a path typed in by hand is a library too: it lives in the same map, so
+           the list is whatever Stash has plus whatever was added here */
+        const typed = Object.keys(modes).filter((path) => stashPaths.indexOf(path) < 0);
+        const rows = stashPaths.concat(typed);
+        /* what actually applies, not just what this exact path says: a library
+           nested inside another one inherits it, exactly as folderModeAt does */
+        const modeFor = (path) => {
+          if (modes[path]) return folderModeLabel(modes[path]);
+          let at = String(path || "");
+          while (at) {
+            const cut = at.lastIndexOf("/");
+            at = cut > 0 ? at.slice(0, cut) : "";
+            if (at && modes[at]) return folderModeLabel(modes[at]) + " (from " + at + ")";
+          }
+          return folderEntityLabel(cfg) + " (default)";
+        };
+        const writeMode = (path, mode) => {
+          const map = Object.assign({}, modes);
+          if (mode) map[path] = mode;
+          else delete map[path];
+          onSetLayout({ folderModes: map });
+        };
+        const commitPath = () => {
+          const clean = "/" + String(addPath || "").trim().replace(/^\/+|\/+$/g, "");
+          if (clean === "/") return;
+          writeMode(clean, (cfg && cfg.folderEntity) || "performer");
+          setAddPath("");
+          setAddingPath(false);
+        };
+        return h(React.Fragment, null,
+          h("h4", { className: "stk-set-sub-head" }, "Libraries"),
+          h("p", { className: "stk-sub" }, libs === null
+            ? "Reading this server's libraries…"
+            : rows.length
+            ? "Every library on this server gets its own answer. /Pornstars and /VR name a performer in the folder; a site-rip library names a studio, and the two look identical on disk."
+            : "No libraries are readable from here. Add the path below and it will be listed like one."),
+          rows.map((path) =>
+            h(SettingsChoiceRow, {
+              key: path,
+              icon: "folder",
+              title: path,
+              value: modeFor(path),
+              onClick: () => {
+                setLibPath(path);
+                setPicker("libMode");
+              },
+            })
+          ),
+          h(
+            "div",
+            { className: "stk-addpath" },
+            addingPath
+              ? h(React.Fragment, null,
+                  h("input", {
+                    className: "stk-field",
+                    type: "text",
+                    value: addPath,
+                    placeholder: "/data/MyLibrary",
+                    autoCapitalize: "off",
+                    autoCorrect: "off",
+                    spellCheck: false,
+                    onChange: (event) => setAddPath(event.currentTarget.value),
+                    onKeyDown: (event) => {
+                      if (event.key === "Enter") commitPath();
+                    },
+                  }),
+                  h("button", { type: "button", className: "stk-btn stk-btn-go", onClick: commitPath }, "Add"),
+                  h("button", { type: "button", className: "stk-btn", onClick: () => { setAddingPath(false); setAddPath(""); } }, "Cancel")
+                )
+              : h(
+                  "button",
+                  { type: "button", className: "stk-btn", onClick: () => setAddingPath(true) },
+                  h(Icon, { name: "plus", size: 14 }),
+                  " Add a path"
+                )
+          ),
+          h("h4", { className: "stk-set-sub-head" }, "Everything else"),
+          h(SettingsChoiceRow, {
+            title: "A folder names a",
+            value: folderEntityLabel(cfg),
+            onClick: () => setPicker("folderEntity"),
+          }),
+          h("p", { className: "stk-sub" }, folderEntityExample(cfg)),
+          h("p", { className: "stk-sub" }, "The default for any folder no library above claims. Nothing is written to Stash until you press Attribute performers on a folder.")
+        );
+      }
+
       return h(React.Fragment, null,
         h("p", { className: "stk-sub" }, "Hearts are written to Stash as rating100. Any rated scene appears in the Favorites feed, and in Stash's own rating filter. Feed definitions live in this browser only."),
         h("p", { className: "stk-sub" }, "Long-press the middle of the video for actions · hold the right side to fast-forward · hold the left to rewind · pinch to zoom · long-press then drag to move the frame · double-tap the middle to step the crop · double-tap the left or right edge to jump 5 s · scrub the bar, then push up for a Marker."),
@@ -18185,6 +22168,26 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           onPick: (value) => setPref("favoritesSort", value), onClose: close,
         });
       }
+      if (picker === "folderEntity") {
+        return h(SettingsPicker, {
+          title: "A folder names a", value: (cfg && cfg.folderEntity) || "performer", options: FOLDER_ENTITY_OPTIONS,
+          onPick: (value) => onSetLayout({ folderEntity: value }), onClose: close,
+        });
+      }
+      if (picker === "libMode") {
+        return h(SettingsPicker, {
+          title: libPath || "This library",
+          value: ((cfg && cfg.folderModes) || {})[libPath] || "",
+          options: LIBRARY_MODE_OPTIONS,
+          onPick: (value) => {
+            const map = Object.assign({}, (cfg && cfg.folderModes) || {});
+            if (value) map[libPath] = value;
+            else delete map[libPath];
+            onSetLayout({ folderModes: map });
+          },
+          onClose: close,
+        });
+      }
       if (picker === "foryouTags" || picker === "favTags") {
         const key = picker === "foryouTags" ? "foryouTags" : "favoriteTags";
         const current = prefs[key] || [];
@@ -18272,7 +22275,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
      place. Each step writes to the server on the last tap, not per step, so a
      half-finished run leaves the config exactly as it found it. */
 
-  const SETUP_STEPS = ["welcome", "source", "duration", "flag", "done"];
+  const SETUP_STEPS = ["welcome", "source", "layout", "duration", "flag", "done"];
 
   const DURATION_OPTIONS = [
     { value: 0, label: "Off", note: "Play everything, however short" },
@@ -18314,11 +22317,12 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     );
   }
 
-  function SetupWizard({ cfg, loaded, onDone, onSkip }) {
+  function SetupWizard({ cfg, loaded, onDone, onSkip, prefs = {}, setPref = () => {} }) {
     const [step, setStep] = useState(0);
     /* which way the next step comes from: 1 forward, -1 back */
     const [dir, setDir] = useState(1);
     const [source, setSource] = useState(cfg.source === "markers" ? "markers" : "scenes");
+    const [layout, setLayout] = useState(prefs.folderEntity || "performer");
     const [minDuration, setMinDuration] = useState(
       cfg.minDuration == null ? 10 : Number(cfg.minDuration)
     );
@@ -18405,6 +22409,9 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           flagTag: (flagTag || "").trim() || FLAG_TAG_FALLBACK,
           setupDone: true,
         });
+        /* the layout describes the library, so it ships with the rest of the
+           server settings and every device reads the same answer */
+        await writeServerSettings({ folderEntity: layout });
         onDone();
       } catch (err) {
         setError(String((err && (err.message || err)) || "Could not save to Stash."));
@@ -18465,6 +22472,55 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           ),
           counts && counts.markers === 0 &&
             h("p", { className: "stk-setup-hint" }, "Markers come from Stash: add a few and this option opens up.")
+        );
+      }
+
+      if (id === "layout") {
+        return h(
+          React.Fragment,
+          null,
+          h("h1", { className: "stk-setup-title" }, "How are your folders organised?"),
+          h("p", { className: "stk-setup-sub" }, "Folders are the only place StashTok can read a name from. Pick the shape of your library and it will use it everywhere."),
+          h(
+            "div",
+            { className: "stk-setup-cards" },
+            [
+              {
+                value: "performer",
+                title: "One folder per performer",
+                note: "A creator dump: every folder under the library root is a person.",
+                detail: "Library / name / clip",
+              },
+              {
+                value: "studio",
+                title: "One folder per studio",
+                note: "Site rips: every folder under the library root is a site.",
+                detail: "Library / studio / clip",
+              },
+              {
+                value: "studio-performer",
+                title: "Studio, then performer",
+                note: "The site is the outer folder and the person the one inside it.",
+                detail: "Library / studio / name / clip",
+              },
+              {
+                value: "movie",
+                title: "One folder per movie",
+                note: "A DVD or movie shelf: each folder is one title.",
+                detail: "Library / title / VIDEO_TS / …",
+              },
+            ].map((option) =>
+              h(SetupCard, {
+                key: option.value,
+                on: layout === option.value,
+                title: option.title,
+                note: option.note,
+                detail: option.detail,
+                onClick: () => setLayout(option.value),
+              })
+            )
+          ),
+          h("p", { className: "stk-setup-hint" }, "Nothing is written from this yet — it only tells StashTok where the names are. You can change it later in Settings → Library Layout.")
         );
       }
 
@@ -19102,6 +23158,22 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       [reloadCfg]
     );
 
+    /* the layout is a fact about the library, so it is saved on the server the
+       same way Customize is: serialised, merged, then read back */
+    const layoutQueue = useRef(Promise.resolve());
+    const setLayout = useCallback(
+      (changes) => {
+        layoutQueue.current = layoutQueue.current
+          .catch(() => undefined)
+          .then(() => writeServerSettings(changes))
+          .then(() => reloadCfg())
+          .catch((err) => {
+            try { console.warn("StashTok: layout save failed", err); } catch (e) { /* ignore */ }
+          });
+      },
+      [reloadCfg]
+    );
+
     /* the decision waits for this server's config: before it arrives baseCfg is
        the coded default, which looks exactly like a fresh installation.
        A server with any saved key, or a device that already had prefs, is an
@@ -19319,6 +23391,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     const historyClipRef = useRef(null);
     /* /favorites/<row>: one favourite row opened as a gallery (View all) */
     const [favRow, setFavRow] = useState(null);
+    /* a Discover shelf opened as its own page (shelf/<key>) */
+    const [shelfKey, setShelfKey] = useState(null);
     const [feeds, setFeeds] = useState(() => loadFeeds());
     const [activeFeed, setActiveFeed] = useState(defaultFeed());
     /* which settings page is open: "" is the index, "feeds" the feeds page, ... */
@@ -19431,7 +23505,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
     /* ---- routing: the URL is the source of truth --------------------- */
 
     const liveRef = useRef({});
-    liveRef.current = { tab, activeFeed };
+    liveRef.current = { tab, activeFeed, cfg };
     /* a feed we just opened on a scene, so the scene route does not replace it
        with a one-clip feed (the URL write lands before React re-renders) */
     const selfSceneRef = useRef(null);
@@ -19452,6 +23526,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         setClipScene(null);
         historyClipRef.current = null;
       }
+      /* only the shelf pages keep a shelf open; every other route closes it */
+      if (rest.indexOf("shelf/") !== 0) setShelfKey(null);
       if (!rest) {
         setTab("home");
         setFavRow(null);
@@ -19478,6 +23554,14 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       if (rest === "performers") {
         setPerformerFilter(null);
         setTab("performers");
+        return;
+      }
+      /* /shelf/<key> is a Discover row opened: every clip in it, sortable */
+      if (rest.indexOf("shelf/") === 0) {
+        const key = rest.slice("shelf/".length);
+        setPerformerFilter(null);
+        setShelfKey(DISCOVER_SHELVES.some((row) => row.key === key) ? key : null);
+        setTab("discover");
         return;
       }
       if (rest === "discover") {
@@ -19520,6 +23604,15 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         }
         const name = slash === -1 ? "" : decodeURIComponent(tail.slice(slash + 1));
         setPerformerFilter(null);
+        /* A tile tapped on the tag page has already built this feed, parked on
+           the clip that was tapped. Rebuilding it from the URL dropped that clip
+           (the URL carries no scene), so every tile opened the feed's first
+           video - the "same clip no matter what I tap" report. */
+        const liveTag = (liveRef.current || {}).activeFeed;
+        if (liveTag && String(liveTag.id || "").indexOf("tag-" + id) === 0 && liveTag.startSceneId) {
+          setTab("home");
+          return;
+        }
         setActiveFeed({
           id: "tag-" + id,
           name: name || "Tag",
@@ -19686,6 +23779,17 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           setTab("home");
           return;
         }
+        /* a folder configured as a site-rip shelf opens the website page */
+        const modeHere = folderModeAt(live.cfg, path);
+        if (modeHere === "studio" || modeHere === "movie") {
+          setFolderView({
+            name: String(path).split("/").filter(Boolean).pop() || path,
+            folder: path,
+            entity: modeHere,
+          });
+          setTab("folder");
+          return;
+        }
         setTab("folderProfile");
         return;
       }
@@ -19840,29 +23944,35 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       meta.setAttribute("content", content.replace(/\s*$/, "") + ", viewport-fit=cover");
     }, []);
 
-    /* the page itself must never zoom: pinch belongs to the video only.
-       BUT if the page is already page-zoomed (Safari restores a site zoom on
-       reload) pinching must pass through, otherwise there is no way back out.
-       Bound to document, not to the shell ref: the shell only exists after the
-       first render, so a []-effect keyed on the ref would never run. */
+    /* Page zoom belongs to the user; the video stage owns pinch only when it is
+       the thing under the fingers. The old code blocked pinch document-wide and
+       re-asserted maximum-scale on every visualViewport resize, so a page-zoomed
+       UI could never be pinched back out — it fought the gesture that was trying
+       to undo it. Scope the block to the stage, and never block while zoomed. */
     useEffect(() => {
-      const pageZoomed = () => window.visualViewport && window.visualViewport.scale > 1.01;
+      const pageZoomed = () => !!(window.visualViewport && window.visualViewport.scale > 1.01);
+      const onStage = (event) => {
+        const target = event.target;
+        return !!(target && target.closest && target.closest(".stk-stage, .stk-video, .stk-reel, canvas"));
+      };
       const blockPinch = (event) => {
-        if (!event.touches || event.touches.length < 2) return;
         if (pageZoomed()) return;
-        // pinch is ours (video zoom); letting it through page-zoomed the whole UI
+        if (!event.touches || event.touches.length < 2) return;
+        if (!onStage(event)) return;
+        // on the video the pinch is ours (video zoom), not the page's
         event.preventDefault();
       };
       const blockGesture = (event) => {
-        if (pageZoomed()) return;
+        if (pageZoomed() || !onStage(event)) return;
         event.preventDefault();
       };
       document.addEventListener("touchmove", blockPinch, { passive: false });
       document.addEventListener("gesturestart", blockGesture, { passive: false });
 
-      /* Safari remembers a pinch zoom per site and restores it on reload: nudge the
-         viewport back to 1 so a refresh never comes up pre-zoomed, and keep the
-         document from scrolling (a scrolling page is what drifts into page zoom). */
+      /* Safari remembers a pinch zoom per site and restores it on reload: nudge
+         the viewport back to 1 once at mount. Deliberately NOT on every
+         visualViewport resize — that rewrote the meta tag and scrolled the page
+         mid-pinch, which is what made zooming back out impossible. */
       const resetPageZoom = () => {
         const view = window.visualViewport;
         if (!view || view.scale <= 1.01) return;
@@ -19873,13 +23983,11 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       document.documentElement.classList.add("stk-noscroll");
       document.body.classList.add("stk-noscroll");
       const timer = window.setTimeout(resetPageZoom, 60);
-      if (window.visualViewport) window.visualViewport.addEventListener("resize", resetPageZoom);
 
       return () => {
         document.documentElement.classList.remove("stk-noscroll");
         document.body.classList.remove("stk-noscroll");
         window.clearTimeout(timer);
-        if (window.visualViewport) window.visualViewport.removeEventListener("resize", resetPageZoom);
         document.removeEventListener("touchmove", blockPinch);
         document.removeEventListener("gesturestart", blockGesture);
       };
@@ -20335,7 +24443,37 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         favoritesOnly: favOnlyProfile,
       });
     } else if (tab === "discover") {
-      body = h(PerformersPage, {
+      const shelfSpec = shelfKey ? DISCOVER_SHELVES.filter((row) => row.key === shelfKey)[0] : null;
+      /* the whole shelf, played in the order it is sorted in -- fetchSceneOrder
+         takes the ids, so the feed swipes the grid and nothing re-sorts */
+      const playShelf = (scene, meta) => {
+        const info = meta || {};
+        useFeed({
+          id: "shelf-" + shelfSpec.key,
+          name: info.name || shelfSpec.title,
+          type: "foryou",
+          sort: info.sort || shelfSpec.sort,
+          direction: info.direction || "DESC",
+          orderIds: info.ids || null,
+          startSceneId: scene && scene.id,
+          origin: { kind: "shelf" },
+        });
+        if (scene && scene.id) {
+          selfSceneRef.current = String(scene.id);
+          goTo("scene/" + scene.id);
+        }
+      };
+      body = shelfSpec
+        ? h(ShelfGallery, {
+            key: "shelf:" + shelfSpec.key,
+            spec: shelfSpec,
+            onPlay: playShelf,
+            onBack: () => {
+              if (NAV_DEPTH > 0 && window.history.length > 1) window.history.back();
+              else goTo("discover");
+            },
+          })
+        : h(PerformersPage, {
         view: "discover",
         onPick: openProfile,
         onBack: closeProfile,
@@ -20352,14 +24490,17 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         },
       });
     } else if (tab === "folder" && folderView) {
-      body = h(FolderProfile, {
+      const folderPageProps = {
         name: folderView.name,
         folder: folderView.folder,
         view: folderView.view || null,
         prefs,
         onBack: () => {
+          /* this page was opened from the folder list, so Back belongs there —
+             the feed is not where the user came from */
           setFolderView(null);
-          setTab("home");
+          setTab("folders");
+          goTo("folders");
         },
         onPlay: (payload) => {
           const sceneId = (payload && payload.sceneId) || null;
@@ -20376,7 +24517,13 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           selfSceneRef.current = sceneId ? String(sceneId) : null;
           goTo(sceneId ? "scene/" + sceneId : "");
         },
-      });
+      };
+      /* the shelf decides the page: people, sites, or titles */
+      body = folderView.entity === "studio"
+        ? h(StudioProfile, folderPageProps)
+        : folderView.entity === "movie"
+        ? h(MovieProfile, folderPageProps)
+        : h(FolderProfile, folderPageProps);
     } else if (tab === "favorites") {
       const playFavorites = (scene, meta) => {
         const info = meta || { sort: "updated_at", direction: "DESC", name: "Favorites" };
@@ -20444,8 +24591,13 @@ function TagsPage({ onPick, onMarkers, onBack }) {
       body = h(MarkersPage, { onPlayTag: openMarkers, onPlayName: openMarkerName, onBack: () => setTab("home") });
     } else if (tab === "folders") {
       body = h(FoldersPage, {
+        layout: cfg,
+        onSetMode: setLayout,
         onBack: () => setTab("home"),
         onPick: (row) => {
+          /* the folder opens as a profile page; remember where it was opened
+             from so its back control returns to the folder list, not Performers */
+          profileOriginRef.current = { id: null, tab: "folders" };
           setFolderView(row);
           setTab("folder");
           goTo("folder/" + encodeURIComponent(row.folder));
@@ -20576,6 +24728,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
           prefs,
           setPref,
           onSetCustomize: setCustomize,
+          onSetLayout: setLayout,
           feeds,
           section: settingsRoute,
           onSection: openSection,
@@ -20806,6 +24959,8 @@ function TagsPage({ onPick, onMarkers, onBack }) {
         loaded: cfgLoaded,
         onDone: finishSetup,
         onSkip: skipSetup,
+        prefs,
+        setPref,
       });
     }
 
@@ -21052,6 +25207,7 @@ function TagsPage({ onPick, onMarkers, onBack }) {
                         ["performers", "Performers", "user"],
                         ["favorites", "Favorites", "heart"],
                         ["tags", "Tags", "tag"],
+                        ["folders", "Folders", "folder"],
                         ["markers", "Markers", "chapter"],
                         ["search", "Search", "search"],
                         ["settings", "Settings", "gear"],
@@ -21255,19 +25411,9 @@ function TagsPage({ onPick, onMarkers, onBack }) {
               )
           ),
 
-        /* no floating Settings on a page that has its own header actions */
-        tab !== "settings" && tab !== "home" && tab !== "feed" && tab !== "performers" &&
-          h(
-            "button",
-            {
-              className: "stk-gear-fab",
-              onClick: () => {
-                setTab("settings");
-                goTo("settings");
-              },
-            },
-            h(Icon, { name: "gear", size: 17 })
-          ),
+        /* one gear, not two: a second copy of this block rendered on top of the
+           first at the same fixed position (the folders tab showed both). The
+           other one carries the wider exclusion list, so it is the one kept. */
 
         builder &&
           h(FeedBuilder, {

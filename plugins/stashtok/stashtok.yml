@@ -1,6 +1,6 @@
 name: StashTok
 description: Full-screen, TikTok-style vertical feed for your scenes and markers, with pinch zoom, swipe navigation, hold-to-fast-forward and a marker scrub bar.
-version: 0.2.17
+version: 0.2.99
 url: https://github.com/ilovep4k/stashtok
 ui:
   # Stash serves this directory as static files on its own origin, which is how
@@ -14,6 +14,7 @@ ui:
     # icons.js first: it only sets window.STK_POSITION_ICONS, and stashTok.js
     # reads that map once at start-up to build its chip lookups
     - icons.js
+    - gifenc.js
     - stashTok.js
   css:
     - stashTok.css
@@ -95,3 +96,7 @@ interface: js
 tasks:
   - name: TagSync
     description: Apply body/ethnicity tags to every scene and image of a performer (server-side, survives closing the page).
+  - name: FolderPerformers
+    description: Give every scene the performer its folder names — root/<name>/... — creating the performer when the name is new. Fills only scenes with no performer unless told otherwise.
+    defaultArgs:
+      task: folders

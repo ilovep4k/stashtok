@@ -29,6 +29,7 @@ FILES = [
     ("stashTok.js", "stashTok.js"),
     ("stashTok.css", "stashTok.css"),
     ("icons.js", "icons.js"),
+    ("gifenc.js", "gifenc.js"),
     ("ops/attrSync.js", "ops/attrSync.js"),
 ]
 # whole directories that ship as-is
@@ -53,8 +54,12 @@ def main() -> None:
             if not folder.is_dir():
                 raise SystemExit(f"missing {folder} (run tools/build-page.py)")
             for source in sorted(folder.rglob("*")):
-                if source.is_file():
-                    archive.write(source, f"stashTok/{tree}/{source.relative_to(folder).as_posix()}")
+                if not source.is_file():
+                    continue
+                # rollback copies left beside the sources must never ship
+                if ".bak" in source.name or source.name.startswith("."):
+                    continue
+                archive.write(source, f"stashTok/{tree}/{source.relative_to(folder).as_posix()}")
 
     digest = hashlib.sha256(zip_path.read_bytes()).hexdigest()
     version = "0.0.0"
